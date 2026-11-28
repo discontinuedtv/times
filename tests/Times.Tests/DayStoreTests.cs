@@ -809,4 +809,42 @@ public class DayStoreTests
         Assert.Equal(2, store.SaveCount(Day));
         Assert.Equal(0, store.SaveCount(Day.AddDays(1)));
     }
+
+    // AC-1, AC-2, AC-3 (496): an oversized day is refused with a clear message and the old file stays.
+    [Fact]
+    public void Save_OverTheCap_ThrowsAndLeavesOldFileUntouched()
+    {
+        using TempFolder temp = new TempFolder();
+        DayStore store = new DayStore(temp.Path);
+        store.Save(Day, Arrival(9));
+        string before = File.ReadAllText(store.PathFor(Day));
+        List<DayEntry> many = [];
+        for (int i = 0; i < 4000; i++)
+        {
+            many.Add(Arrival(8, 0));
+        }
+
+        DayFileTooLargeException ex = Assert.Throws<DayFileTooLargeException>(() => store.Save(Day, new DayRecord(many)));
+
+        Assert.Contains("too large", ex.Message);
+        Assert.Contains("64 KiB", ex.Message);
+        Assert.Equal(before, File.ReadAllText(store.PathFor(Day)));
+        Assert.Single(Directory.GetFileSystemEntries(temp.Path));
+        Assert.Equal(1, store.SaveCount(Day));
+    }
+
+    // AC-1 (496): an oversized day is refused on a missing folder without creating it.
+    [Fact]
+    public void Save_OverTheCap_CreatesNothing()
+    {
+        using TempFolder temp = new TempFolder(create: false);
+        List<DayEntry> many = [];
+        for (int i = 0; i < 4000; i++)
+        {
+            many.Add(Arrival(8, 0));
+        }
+
+        Assert.Throws<DayFileTooLargeException>(() => new DayStore(temp.Path).Save(Day, new DayRecord(many)));
+        Assert.False(Directory.Exists(temp.Path));
+    }
 }

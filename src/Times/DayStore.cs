@@ -206,11 +206,18 @@ internal sealed partial class DayStore
     {
         EnsureValidFolder();
         string target = PathFor(day);
+        string json = record.ToJson();
+        if (Encoding.UTF8.GetByteCount(json) > MaxFileBytes)
+        {
+            // Nothing is created or touched: the old file stays as it is.
+            throw new DayFileTooLargeException(day);
+        }
+
         Directory.CreateDirectory(Folder);
         string temp = Path.Combine(Folder, $".{Path.GetFileName(target)}.{Guid.NewGuid():N}.tmp");
         try
         {
-            File.WriteAllText(temp, record.ToJson(), new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+            File.WriteAllText(temp, json, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
             if (expected is not null)
             {
                 BeforeStampCheck?.Invoke(day);
@@ -299,6 +306,16 @@ internal sealed record DayStamp
     public bool IsMissing => Hash is null;
 
     public static DayStamp Of(byte[] bytes) => new DayStamp(Convert.ToHexStringLower(SHA256.HashData(bytes)));
+}
+
+/// <summary>A day would be over <see cref="DayStore.MaxFileBytes"/> once written, so it could not be read back and was not written.</summary>
+internal sealed class DayFileTooLargeException : IOException
+{
+    public DayFileTooLargeException(DateOnly day)
+        : base($"The day {day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)} would be too large to save " +
+            $"(over {(DayStore.MaxFileBytes / 1024).ToString(CultureInfo.InvariantCulture)} KiB). The old file was not changed.")
+    {
+    }
 }
 
 /// <summary>A day file changed on disk after it was loaded, so it was not written over.</summary>
