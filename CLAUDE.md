@@ -418,3 +418,6 @@ store call, prompt or argument check; red `Pro.Locked`); `devops` and `devops di
   - No new NuGet packages without a reason in the spec. The approver escalates any new dependency.
 - **Git:** `develop` is the working branch: factory work branches off it as `factory/<job-id>` and is merged back with `--no-ff`. `main` holds releases only and is pushed to only for a new release.
   `.gitignore` is the standard `dotnet new gitignore`.
+
+## Lessons
+- Write a test for every case an acceptance criterion names (each boundary, each input kind, each order); don't count on existing tests to cover it.
