@@ -818,11 +818,7 @@ public class DayStoreTests
         DayStore store = new DayStore(temp.Path);
         store.Save(Day, Arrival(9));
         string before = File.ReadAllText(store.PathFor(Day));
-        List<DayEntry> many = [];
-        for (int i = 0; i < 4000; i++)
-        {
-            many.Add(Arrival(8, 0));
-        }
+        List<DayEntry> many = OversizedEntries();
 
         DayFileTooLargeException ex = Assert.Throws<DayFileTooLargeException>(() => store.Save(Day, new DayRecord(many)));
 
@@ -838,13 +834,20 @@ public class DayStoreTests
     public void Save_OverTheCap_CreatesNothing()
     {
         using TempFolder temp = new TempFolder(create: false);
+        List<DayEntry> many = OversizedEntries();
+
+        Assert.Throws<DayFileTooLargeException>(() => new DayStore(temp.Path).Save(Day, new DayRecord(many)));
+        Assert.False(Directory.Exists(temp.Path));
+    }
+
+    private static List<DayEntry> OversizedEntries()
+    {
         List<DayEntry> many = [];
         for (int i = 0; i < 4000; i++)
         {
             many.Add(Arrival(8, 0));
         }
 
-        Assert.Throws<DayFileTooLargeException>(() => new DayStore(temp.Path).Save(Day, new DayRecord(many)));
-        Assert.False(Directory.Exists(temp.Path));
+        return many;
     }
 }

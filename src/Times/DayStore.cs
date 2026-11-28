@@ -313,7 +313,7 @@ internal sealed class DayFileTooLargeException : IOException
 {
     public DayFileTooLargeException(DateOnly day)
         : base($"The day {day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)} would be too large to save " +
-            $"(over {(DayStore.MaxFileBytes / 1024).ToString(CultureInfo.InvariantCulture)} KiB). The old file was not changed.")
+            $"(over {(DayStore.MaxFileBytes / 1024).ToString(CultureInfo.InvariantCulture)} KiB). Nothing was written.")
     {
     }
 }
