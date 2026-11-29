@@ -18,6 +18,26 @@ internal sealed class CheckInNotice
 }
 
 /// <summary>
+/// The outcome of a booking from a check-in notice: the notice it booked and, when <c>tm arrive</c> failed, the error
+/// row the menu shows.
+/// </summary>
+internal sealed class ReminderBooking
+{
+    public ReminderBooking(CheckInNotice notice, string? error)
+    {
+        Notice = notice;
+        Error = error;
+    }
+
+    public CheckInNotice Notice { get; }
+
+    /// <summary>The error row (already cleaned and cut) when the booking failed, or <c>null</c>.</summary>
+    public string? Error { get; }
+
+    public bool Booked => Error is null;
+}
+
+/// <summary>
 /// When the tray reminds the user to book the arrival, and what the notice says (pure). The reminder is due on a
 /// Monday to Friday that is today, still <see cref="TrayState.Out"/> with no arrival and no public holiday, from the
 /// <c>checkin-reminder</c> time on, while the user is active (input within <see cref="ActiveWithin"/>, or unknown).
@@ -60,6 +80,15 @@ internal static class CheckInReminder
     /// </summary>
     public static string Text(CheckInNotice notice, bool canBook) =>
         canBook ? $"{Lead} Click to book arrival at {Time(notice.Time)}." : Lead + FromMenu;
+
+    /// <summary>
+    /// The confirmation shown after a booking from the notice: <c>Arrival booked at H:mm.</c> with the notice's time,
+    /// or <c>Arrival not booked: </c> and the error row.
+    /// </summary>
+    public static string BookingText(ReminderBooking booking) =>
+        booking.Error is { } error
+            ? $"Arrival not booked: {error}"
+            : $"Arrival booked at {Time(booking.Notice.Time)}.";
 
     /// <summary>
     /// The <c>/usr/bin/osascript</c> arguments that show the macOS notice: one fixed AppleScript, holding only the

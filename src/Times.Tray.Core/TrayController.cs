@@ -51,6 +51,13 @@ internal sealed class TrayController : IDisposable
     /// </summary>
     public event EventHandler<CheckInNotice>? ReminderDue;
 
+    /// <summary>
+    /// Raised on a worker thread once for each <see cref="ArriveFromReminder"/> that ran <c>tm arrive</c>, after its
+    /// refresh and <see cref="Changed"/>: booked when <c>tm arrive</c> exited 0, else with the error row; never after
+    /// <see cref="Dispose"/>. The shell shows the confirmation.
+    /// </summary>
+    public event EventHandler<ReminderBooking>? ReminderBooked;
+
     public TrayMenuModel Model
     {
         get
@@ -119,17 +126,19 @@ internal sealed class TrayController : IDisposable
     /// <summary>
     /// Books the arrival at the time <paramref name="notice"/> was shown (<c>tm arrive H:mm</c>), then refreshes, like
     /// <see cref="Run"/> with <see cref="TrayAction.Arrive"/>. Runs nothing when the clock's date is not the notice's,
-    /// when Arrive is disabled (already arrived), while another action runs, or after <see cref="Dispose"/>.
+    /// when Arrive is disabled (already arrived), while another action runs, or after <see cref="Dispose"/>. When it
+    /// runs, <see cref="ReminderBooked"/> follows.
     /// </summary>
     public Task ArriveFromReminder(CheckInNotice notice) =>
-        RunAction(TrayAction.Arrive, ["arrive", CheckInReminder.Time(notice.Time)], notice.Date);
+        RunAction(TrayAction.Arrive, ["arrive", CheckInReminder.Time(notice.Time)], notice);
 
-    private Task RunAction(TrayAction action, string[] arguments, DateOnly? onlyOn)
+    // Runs the action; with a notice only on the notice's date, and then raises ReminderBooked.
+    private Task RunAction(TrayAction action, string[] arguments, CheckInNotice? notice)
     {
         lock (gate)
         {
             if (disposed || actionRunning || !model.CanRun(action)
-                || (onlyOn is { } date && DateOnly.FromDateTime(time.GetLocalNow().DateTime) != date))
+                || (notice is not null && DateOnly.FromDateTime(time.GetLocalNow().DateTime) != notice.Date))
             {
                 return current;
             }
@@ -137,7 +146,7 @@ internal sealed class TrayController : IDisposable
             actionRunning = true;
             Task previous = current;
             model = model.Loading();
-            current = Task.Run(() => ActionCoreAsync(previous, arguments));
+            current = Task.Run(() => ActionCoreAsync(previous, arguments, notice));
         }
 
         Changed?.Invoke(this, EventArgs.Empty);
@@ -160,7 +169,7 @@ internal sealed class TrayController : IDisposable
         Publish(next, status, fromAction: false);
     }
 
-    private async Task ActionCoreAsync(Task previous, string[] arguments)
+    private async Task ActionCoreAsync(Task previous, string[] arguments, CheckInNotice? notice)
     {
         try
         {
@@ -170,6 +179,10 @@ internal sealed class TrayController : IDisposable
                 ? await StatusAsync().ConfigureAwait(false)
                 : (TrayMenuModel.FromError(error), null);
             Publish(next, status, fromAction: true);
+            if (notice is not null && !IsDisposed())
+            {
+                ReminderBooked?.Invoke(this, new ReminderBooking(notice, error));
+            }
         }
         finally
         {
@@ -177,6 +190,14 @@ internal sealed class TrayController : IDisposable
             {
                 actionRunning = false;
             }
+        }
+    }
+
+    private bool IsDisposed()
+    {
+        lock (gate)
+        {
+            return disposed;
         }
     }
 

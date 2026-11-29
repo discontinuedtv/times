@@ -343,7 +343,10 @@ store call, prompt or argument check; red `Pro.Locked`); `devops` and `devops di
   another date, not when Arrive is disabled, not during an action). macOS: idle from CoreGraphics
   `CGEventSourceSecondsSinceLastEventType` (by path), notice through `osascript` (absolute path) with the fixed
   `CheckInReminder.MacScriptArguments` (no click booking); Windows: `GetLastInputInfo`, `NotifyIcon.ShowBalloonTip`,
-  `BalloonTipClicked` books. Tests use `FakeIdleSource`.
+  `BalloonTipClicked` books. Each `ArriveFromReminder` that ran `tm arrive` then raises `ReminderBooked` (after `Changed`,
+  never after `Dispose`) with a `ReminderBooking` (notice, error row or null), and the Windows shell confirms it in a
+  second balloon (`CheckInReminder.BookingText`: `Arrival booked at H:mm.` or `Arrival not booked: <error>`). Tests use
+  `FakeIdleSource`.
   `TmLocator` takes only absolute paths to existing files (`TIMES_TM`, `~/.dotnet/tools/tm[.exe]`, absolute `PATH`
   entries). `ProcessRunner` uses `ArgumentList` (no shell), the inherited environment, stdin closed, a 64 KiB stdout cap
   and a 10 s tree kill. `TrayStatus.Parse` is strict (fixed `NotUnderstood` text, never the raw output); `TrayText.Clean`

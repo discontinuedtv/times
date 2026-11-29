@@ -456,4 +456,162 @@ public sealed class TrayControllerTests : IDisposable
         await Done(action);
         Assert.Equal(["status --json", "arrive", "status --json"], runner.CommandLines);
     }
+
+    // Job 498: the reminder bookings raised, and Changed as "changed", in the order they came.
+    private static ConcurrentQueue<object> Events(TrayController which)
+    {
+        ConcurrentQueue<object> events = new();
+        which.Changed += (_, _) => events.Enqueue("changed");
+        which.ReminderBooked += (_, booking) => events.Enqueue(booking);
+        return events;
+    }
+
+    private static CheckInNotice Notice932() => new CheckInNotice(new DateOnly(2026, 10, 27), new TimeOnly(9, 32));
+
+    private async Task StartedDue()
+    {
+        time.UtcNow = new DateTimeOffset(2026, 10, 27, 9, 32, 0, TimeSpan.Zero);
+        AnswerDue();
+        await Done(controller.Start());
+        Assert.True(controller.Model.CanRun(TrayAction.Arrive));
+    }
+
+    // Job 498, AC-1: a successful booking is confirmed once with the notice, after the Changed of its refresh.
+    [Fact]
+    public async Task ArriveFromReminder_Booked_RaisesReminderBookedOnce_AfterChanged()
+    {
+        await StartedDue();
+        ConcurrentQueue<object> events = Events(controller);
+        CheckInNotice notice = Notice932();
+
+        await Done(controller.ArriveFromReminder(notice));
+
+        object[] seen = events.ToArray();
+        Assert.Equal(3, seen.Length);
+        Assert.Equal("changed", seen[0]);
+        Assert.Equal("changed", seen[1]);
+        ReminderBooking booking = Assert.IsType<ReminderBooking>(seen[2]);
+        Assert.Same(notice, booking.Notice);
+        Assert.True(booking.Booked);
+        Assert.Null(booking.Error);
+        Assert.Equal(["status --json", "arrive 9:32", "status --json"], runner.CommandLines);
+    }
+
+    // Job 498, AC-1: tm arrive exited 0, so it is booked even when the refresh after it fails.
+    [Fact]
+    public async Task ArriveFromReminder_RefreshFailsAfter_StillBooked()
+    {
+        await StartedDue();
+        runner.Answer = arguments => arguments == "status --json"
+            ? ProcessResult.Failed(ProcessOutcome.TimedOut)
+            : ProcessResult.Exited(0, string.Empty);
+        ConcurrentQueue<object> events = Events(controller);
+
+        await Done(controller.ArriveFromReminder(Notice932()));
+
+        Assert.Equal([TrayController.NoAnswer], controller.Model.InfoRows);
+        ReminderBooking booking = Assert.Single(events.OfType<ReminderBooking>());
+        Assert.True(booking.Booked);
+    }
+
+    public static TheoryData<int, string> ArriveFailures() => new()
+    {
+        { 1, "arrive: already booked" },
+        { 3, TrayController.Locked },
+    };
+
+    // Job 498, AC-2: a failed tm arrive is reported with the menu's error row (exit 1: the cleaned first line).
+    [Theory]
+    [MemberData(nameof(ArriveFailures))]
+    public async Task ArriveFromReminder_Fails_RaisesTheErrorRow(int exitCode, string row)
+    {
+        await StartedDue();
+        runner.Answer = arguments => arguments == "status --json"
+            ? ProcessResult.Exited(0, DueStatus())
+            : ProcessResult.Exited(exitCode, "\u001b[31marrive: already booked\u001b[0m\n");
+        ConcurrentQueue<object> events = Events(controller);
+
+        await Done(controller.ArriveFromReminder(Notice932()));
+
+        Assert.Equal([row], controller.Model.InfoRows);
+        ReminderBooking booking = Assert.Single(events.OfType<ReminderBooking>());
+        Assert.False(booking.Booked);
+        Assert.Equal(row, booking.Error);
+    }
+
+    // Job 498, AC-2: tm missing at the booking is reported as not found.
+    [Fact]
+    public async Task ArriveFromReminder_TmMissing_RaisesNotFound()
+    {
+        string? path = Tm;
+        using TrayController missing = new TrayController(runner, () => Volatile.Read(ref path), time, idle);
+        time.UtcNow = new DateTimeOffset(2026, 10, 27, 9, 32, 0, TimeSpan.Zero);
+        AnswerDue();
+        await Done(missing.Start());
+        ConcurrentQueue<object> events = Events(missing);
+        Volatile.Write(ref path, null);
+
+        await Done(missing.ArriveFromReminder(Notice932()));
+
+        ReminderBooking booking = Assert.Single(events.OfType<ReminderBooking>());
+        Assert.Equal(TrayController.NotFound, booking.Error);
+        Assert.Equal(["status --json"], runner.CommandLines);
+    }
+
+    // Job 498, AC-3: nothing is confirmed when the click runs nothing: a notice of another date, already arrived.
+    [Fact]
+    public async Task ArriveFromReminder_RunsNothing_RaisesNothing()
+    {
+        time.UtcNow = new DateTimeOffset(2026, 10, 28, 9, 32, 0, TimeSpan.Zero);
+        AnswerDue();
+        await Done(controller.Start());
+        ConcurrentQueue<object> events = Events(controller);
+
+        await Done(controller.ArriveFromReminder(Notice932()));
+
+        time.UtcNow = new DateTimeOffset(2026, 10, 27, 9, 32, 0, TimeSpan.Zero);
+        runner.Answer = _ => ProcessResult.Exited(0, DueStatus("working", "\"08:00\""));
+        await Done(controller.MenuOpened());
+        Assert.False(controller.Model.CanRun(TrayAction.Arrive));
+        await Done(controller.ArriveFromReminder(Notice932()));
+
+        Assert.Empty(events.OfType<ReminderBooking>());
+        Assert.Equal(["status --json", "status --json"], runner.CommandLines);
+    }
+
+    // Job 498, AC-3: nothing is confirmed while another action runs, nor for that menu Arrive.
+    [Fact]
+    public async Task ArriveFromReminder_WhileAnActionRuns_AndMenuArrive_RaiseNothing()
+    {
+        await StartedDue();
+        ConcurrentQueue<object> events = Events(controller);
+        TaskCompletionSource<ProcessResult> hold = runner.Hold();
+        Task action = controller.Run(TrayAction.Arrive);
+        await Done(runner.WhenCalls(2));
+
+        Task fromReminder = controller.ArriveFromReminder(Notice932());
+        hold.SetResult(ProcessResult.Exited(0, string.Empty));
+        await Done(action);
+        await Done(fromReminder);
+
+        Assert.Empty(events.OfType<ReminderBooking>());
+        Assert.Equal(["status --json", "arrive", "status --json"], runner.CommandLines);
+    }
+
+    // Job 498, AC-3: disposed while tm arrive runs, nothing is confirmed.
+    [Fact]
+    public async Task ArriveFromReminder_DisposedWhileBooking_RaisesNothing()
+    {
+        await StartedDue();
+        ConcurrentQueue<object> events = Events(controller);
+        TaskCompletionSource<ProcessResult> hold = runner.Hold();
+        Task booking = controller.ArriveFromReminder(Notice932());
+        await Done(runner.WhenCalls(2));
+
+        controller.Dispose();
+        hold.SetResult(ProcessResult.Exited(0, string.Empty));
+        await Done(booking);
+
+        Assert.Empty(events.OfType<ReminderBooking>());
+    }
 }
