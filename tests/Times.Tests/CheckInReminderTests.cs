@@ -164,4 +164,22 @@ public sealed class CheckInReminderTests
             ["-e", "display notification \"No arrival booked yet today. Book it from the Times menu.\" with title \"Times\""],
             CheckInReminder.MacScriptArguments());
     }
+
+    // Job 499, AC-7: a second notice may come 30 minutes after the first, at most two per date.
+    [Fact]
+    public void RemindAgain_IsThirtyMinutes_TwoNoticesPerDate()
+    {
+        Assert.Equal(TimeSpan.FromMinutes(30), CheckInReminder.RemindAgainAfter);
+        Assert.Equal(2, CheckInReminder.NoticesPerDate);
+    }
+
+    // Job 499, AC-7: the second notice says the same, with its own time on Windows.
+    [Fact]
+    public void SecondNotice_Text_IsUnchanged_WithItsOwnTime()
+    {
+        CheckInNotice second = new CheckInNotice(Workday, new TimeOnly(10, 2));
+
+        Assert.Equal("No arrival booked yet today. Click to book arrival at 10:02.", CheckInReminder.Text(second, canBook: true));
+        Assert.Equal("No arrival booked yet today. Book it from the Times menu.", CheckInReminder.Text(second, canBook: false));
+    }
 }
