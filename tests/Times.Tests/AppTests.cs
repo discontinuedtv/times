@@ -17060,6 +17060,26 @@ public sealed class AppTests : IDisposable
         Assert.Equal(["todos", "--json"], cli.Calls[0]);
     }
 
+    // 501 AC-1: a grey reading line is shown before the todos run; AC-2: none without Context.
+    [Fact]
+    public void Eod_ReadingLine_ShownBeforeTodosRun()
+    {
+        FakeContextCli cli = new FakeContextCli(FakeContextCli.Ok(TodosJson("T01")));
+
+        (_, string output) = RunEod(cli, "arrive 8:00", "eod --plan x");
+
+        Assert.Contains("Reading Context todos…", output);
+        Assert.True(output.IndexOf("Reading Context todos…", StringComparison.Ordinal) < output.IndexOf("T01", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Eod_ReadingLine_NotShownWithoutContext()
+    {
+        (_, string output) = RunEod(null, "arrive 8:00", "eod --plan x");
+
+        Assert.DoesNotContain("Reading Context todos", output);
+    }
+
     // AC-4: the Due column: date, date and time, or a dash.
     [Fact]
     public void Eod_Todos_DueColumn()
@@ -17248,8 +17268,10 @@ public sealed class AppTests : IDisposable
         File.Delete(DayFile(EodDate));
         (int missingExit, string missingOutput) = RunEod(missing, "arrive 8:00", "eod --plan Ship it");
 
-        foreach (string output in new[] { nullOutput, missingOutput })
+        foreach (string shown in new[] { nullOutput, missingOutput })
         {
+            // 501: the reading line is printed before Context is known to be missing.
+            string output = shown.Replace("Reading Context todos…", string.Empty, StringComparison.Ordinal);
             Assert.DoesNotContain("Context", output);
             Assert.DoesNotContain("Todos", output);
             Assert.Contains("- Ship it", output);
