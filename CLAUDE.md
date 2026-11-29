@@ -234,6 +234,8 @@ Every factory agent reads this file before working on Times. Keep it short and a
 - **End of day:** `eod [<time>] [--plan <text…>]` (`ed`, today only) books a `Leaving` through `Save`, shows `SummaryView`, Context's
   todos, saves the plan via `context capture` and prints a plain stand-up draft. `IContextCli` (`ContextCli.cs`; `null` = not installed,
   nothing shown); the session asks for the plan (`pendingPlan`); only a refused booking fails. Tests use `FakeContextCli`.
+  With the `context-note` setting (OnOff, default off) on, a `checkpoint` with a `#project` saved on today then runs
+  `context item <n> --open` (`OpenContextNote`); Context missing shows nothing, a failed run a yellow hint.
 - **Meetings:** `meetings` (`mt`, `NoArguments`) runs `context current --json` once (missing, timed out or unparsable: fixed red line, fails;
   any exit code with a parsable answer is used). `CalendarMeetings.Parse` (strict contract, `null` otherwise) and `Offer` (pure: today's non-all-day
   starts in their own offset, sorted stably, titles checked like typed names before the first `#<work item>` token matching `projects.json` is removed,

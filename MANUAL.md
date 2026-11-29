@@ -761,6 +761,20 @@ Default: `stable`.
 Which releases count as updates: `stable` takes proper releases only, `beta` also `-beta`
 versions, `develop` also `-develop` test builds.
 
+### `context-note`
+
+Values: `on` or `off`.
+
+Default: `off`.
+
+When on and you book a checkpoint with a `#project` on today (`checkpoint #2 Review`), Times asks
+Context to open that project's work item note (`context item <n> --open`), so your notes are at hand.
+Context creates the note when it is missing and starts or focuses its desktop app. Times waits for
+Context to answer (at most 10 seconds). Without Context installed nothing happens; if Context cannot
+open the note, the checkpoint stays booked and a yellow `! Checkpoint booked, but Context could not
+open #<n>.` line says so. Checkpoints without a `#project`, on another day, or booked by `meetings`,
+Teams calls, `change` or `import` never open a note.
+
 ## Features
 
 ### Day view and navigation

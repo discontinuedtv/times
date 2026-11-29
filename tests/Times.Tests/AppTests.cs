@@ -19147,4 +19147,344 @@ public sealed class AppTests : IDisposable
         Assert.EndsWith("(Pro)", App.SyncDescription, StringComparison.Ordinal);
         Assert.Contains("(connect, import: Pro)", App.DevOpsDescription, StringComparison.Ordinal);
     }
+
+    // ---- context-note (500) ----
+
+    private const string NoteOn = "{\"settings\":{\"context-note\":true}}";
+    private const string NoteOff = "{\"settings\":{\"context-note\":false}}";
+    private const string NoteProjects = "{\"projects\":[{\"workItem\":1234,\"title\":\"Design\"}]}";
+    private const string NoteHint = "! Checkpoint booked, but Context could not open #1234.";
+    private static readonly string[] NoteCall = ["item", "1234", "--open"];
+
+    // Writes settings.json (when given) and the one-project quicklist into folder.
+    private static void NoteFolder(string folder, string? settingsJson)
+    {
+        if (settingsJson is not null)
+        {
+            File.WriteAllText(Path.Combine(folder, "settings.json"), settingsJson);
+        }
+
+        File.WriteAllText(Path.Combine(folder, "projects.json"), NoteProjects);
+    }
+
+    // A session on folder with the eod clock (2026-11-20 17:00); the lines are typed, then quit.
+    private static (int ExitCode, string Output) NoteSession(string folder, IContextCli? cli, Action<int>? beforeKey, params string[] lines)
+    {
+        TestConsole console = new TestConsole().Interactive();
+        console.Profile.Width = 200;
+        foreach (string line in lines)
+        {
+            console.Input.PushTextWithEnter(line);
+        }
+
+        console.Input.PushTextWithEnter("quit");
+        HookedInput input = new HookedInput(console.Input) { BeforeKey = beforeKey };
+        int exit = new App(new InputOverrideConsole(console, input), EodClock(), new DayStore(folder), contextCli: cli).Run([]);
+        return (exit, console.Output);
+    }
+
+    private static (int ExitCode, string Output) NoteShot(string folder, IContextCli? cli, params string[] args)
+    {
+        TestConsole console = new TestConsole().Interactive();
+        console.Profile.Width = 200;
+        int exit = new App(console, EodClock(), new DayStore(folder), contextCli: cli).Run(args);
+        return (exit, console.Output);
+    }
+
+    private static string NoteDayPath(string folder, string date = EodDate) => Path.Combine(folder, date + ".json");
+
+    private static string? NoteDay(string folder, string date = EodDate) =>
+        File.Exists(NoteDayPath(folder, date)) ? File.ReadAllText(NoteDayPath(folder, date)) : null;
+
+    private static FakeContextCli NoteCli(int exitCode = 0, string stdout = "", bool timedOut = false) =>
+        FakeContextCli.Item(new ContextRun(exitCode, stdout, timedOut));
+
+    // AC-2: session checkpoint #1 on today books it, then runs exactly one context item 1234 --open.
+    [Fact]
+    public void ContextNote_Session_BooksThenOpensTheNote()
+    {
+        NoteFolder(data.Path, NoteOn);
+        FakeContextCli cli = NoteCli(stdout: "Opened #1234.");
+
+        (int exit, string output) = NoteSession(data.Path, cli, null, "checkpoint #1 Review");
+
+        Assert.Equal(0, exit);
+        Assert.Equal(NoteCall, Assert.Single(cli.Calls));
+        Assert.Contains(MeetingEntry("17:00", "Review", 1234), NoteDay(data.Path));
+        Assert.DoesNotContain("Opened #1234.", output);
+        Assert.DoesNotContain("could not open", output);
+    }
+
+    // AC-2: the one-shot does the same, exit 0, no output from Context.
+    [Fact]
+    public void ContextNote_OneShot_BooksThenOpensTheNote()
+    {
+        NoteFolder(data.Path, NoteOn);
+        FakeContextCli cli = NoteCli(stdout: "Opened #1234.");
+
+        (int exit, string output) = NoteShot(data.Path, cli, "checkpoint", "#1", "Review");
+
+        Assert.Equal(0, exit);
+        Assert.Equal(NoteCall, Assert.Single(cli.Calls));
+        Assert.Contains(MeetingEntry("17:00", "Review", 1234), NoteDay(data.Path));
+        Assert.DoesNotContain("Opened #1234.", output);
+        Assert.DoesNotContain("could not open", output);
+    }
+
+    // AC-2: with a typed time and with a relative time (session and one-shot).
+    [Theory]
+    [InlineData("checkpoint 9:30 #1 x", "09:30")]
+    [InlineData("checkpoint -5m #1 x", "16:55")]
+    [InlineData("cp 9:30 #1 x", "09:30")]
+    public void ContextNote_WithATime_OpensTheNote(string line, string at)
+    {
+        using TempFolder shot = new TempFolder();
+        NoteFolder(data.Path, NoteOn);
+        NoteFolder(shot.Path, NoteOn);
+        FakeContextCli cli = NoteCli();
+        FakeContextCli shotCli = NoteCli();
+
+        (int exit, _) = NoteSession(data.Path, cli, null, line);
+        (int shotExit, _) = NoteShot(shot.Path, shotCli, line.Split(' '));
+
+        Assert.Equal(0, exit);
+        Assert.Equal(0, shotExit);
+        Assert.Equal(NoteCall, Assert.Single(cli.Calls));
+        Assert.Equal(NoteCall, Assert.Single(shotCli.Calls));
+        Assert.Contains(MeetingEntry(at, "x", 1234), NoteDay(data.Path));
+        Assert.Contains(MeetingEntry(at, "x", 1234), NoteDay(shot.Path));
+    }
+
+    // AC-3: no Context call when the setting is off, missing, broken or holds a wrong value; the booking is as with it off.
+    [Theory]
+    [InlineData(NoteOff)]
+    [InlineData(null)]
+    [InlineData("{not json")]
+    [InlineData("{\"settings\":{\"context-note\":\"yes\"}}")]
+    [InlineData("{\"settings\":{\"context-note\":1}}")]
+    public void ContextNote_SettingNotOn_MakesNoCall(string? settingsJson)
+    {
+        using TempFolder plain = new TempFolder();
+        NoteFolder(data.Path, settingsJson);
+        NoteFolder(plain.Path, NoteOff);
+        FakeContextCli cli = NoteCli();
+
+        (int exit, _) = NoteSession(data.Path, cli, null, "checkpoint #1 Review");
+        (int shotExit, string shotOutput) = NoteShot(data.Path, cli, "checkpoint", "9:00", "#1", "Spec");
+        (int plainExit, _) = NoteSession(plain.Path, null, null, "checkpoint #1 Review");
+        (int plainShotExit, string plainShotOutput) = NoteShot(plain.Path, null, "checkpoint", "9:00", "#1", "Spec");
+
+        Assert.Empty(cli.Calls);
+        Assert.Equal(plainExit, exit);
+        Assert.Equal(plainShotExit, shotExit);
+        Assert.Equal(plainShotOutput, shotOutput);
+        Assert.Equal(NoteDay(plain.Path), NoteDay(data.Path));
+        Assert.Contains(MeetingEntry("17:00", "Review", 1234), NoteDay(data.Path));
+        Assert.Contains(MeetingEntry("09:00", "Spec", 1234), NoteDay(data.Path));
+    }
+
+    // AC-3: a checkpoint without a #project makes no call and books as before.
+    [Fact]
+    public void ContextNote_NoProject_MakesNoCall()
+    {
+        using TempFolder plain = new TempFolder();
+        NoteFolder(data.Path, NoteOn);
+        NoteFolder(plain.Path, NoteOff);
+        FakeContextCli cli = NoteCli();
+
+        (int exit, string output) = NoteSession(data.Path, cli, null, "checkpoint Review");
+        (int shotExit, string shotOutput) = NoteShot(data.Path, cli, "checkpoint", "9:00", "Spec");
+        (_, string plainOutput) = NoteSession(plain.Path, null, null, "checkpoint Review");
+        (_, string plainShotOutput) = NoteShot(plain.Path, null, "checkpoint", "9:00", "Spec");
+
+        Assert.Empty(cli.Calls);
+        Assert.Equal(0, exit);
+        Assert.Equal(0, shotExit);
+        Assert.Equal(plainOutput, output);
+        Assert.Equal(plainShotOutput, shotOutput);
+        Assert.Equal(NoteDay(plain.Path), NoteDay(data.Path));
+        Assert.Contains(MeetingEntry("17:00", "Review"), NoteDay(data.Path));
+    }
+
+    // AC-3: a checkpoint booked on a past or future day makes no call and is booked on that day as before.
+    [Theory]
+    [InlineData("prev", 1, "2026-11-19")]
+    [InlineData("next", 1, "2026-11-21")]
+    [InlineData("p", 3, "2026-11-17")]
+    [InlineData("n", 3, "2026-11-23")]
+    public void ContextNote_OtherDay_MakesNoCall(string move, int times, string date)
+    {
+        string[] lines = [.. Enumerable.Repeat(move, times), "checkpoint 9:00 #1 Review"];
+        using TempFolder plain = new TempFolder();
+        NoteFolder(data.Path, NoteOn);
+        NoteFolder(plain.Path, NoteOff);
+        FakeContextCli cli = NoteCli();
+
+        (int exit, string output) = NoteSession(data.Path, cli, null, lines);
+        (_, string plainOutput) = NoteSession(plain.Path, null, null, lines);
+
+        Assert.Equal(0, exit);
+        Assert.Empty(cli.Calls);
+        Assert.Equal(plainOutput, output);
+        Assert.Contains(MeetingEntry("09:00", "Review", 1234), NoteDay(data.Path, date));
+        Assert.Null(NoteDay(data.Path));
+    }
+
+    // AC-3: a refused booking (absence day, unknown project, invalid name) makes no call and refuses as before.
+    [Theory]
+    [InlineData("checkpoint #1 Review", true)]
+    [InlineData("checkpoint #2 Review", false)]
+    [InlineData("checkpoint #1", false)]
+    [InlineData("checkpoint #x Review", false)]
+    [InlineData("checkpoint #1 {long}", false)]
+    public void ContextNote_RefusedBooking_MakesNoCall(string line, bool absence)
+    {
+        using TempFolder plain = new TempFolder();
+        NoteFolder(data.Path, NoteOn);
+        NoteFolder(plain.Path, NoteOff);
+        if (absence)
+        {
+            File.WriteAllText(NoteDayPath(data.Path), "{\"absence\":\"vacation\",\"entries\":[]}");
+            File.WriteAllText(NoteDayPath(plain.Path), "{\"absence\":\"vacation\",\"entries\":[]}");
+        }
+
+        // {long} stands for a name one character longer than allowed.
+        line = line.Replace("{long}", new string('x', ProjectList.MaxTitleLength + 1), StringComparison.Ordinal);
+        FakeContextCli cli = NoteCli();
+        string[] args = line.Split(' ');
+
+        (int exit, string output) = NoteSession(data.Path, cli, null, line);
+        (_, string plainOutput) = NoteSession(plain.Path, null, null, line);
+        (int shotExit, string shotOutput) = NoteShot(data.Path, cli, args);
+        (int plainShotExit, string plainShotOutput) = NoteShot(plain.Path, null, args);
+
+        Assert.Equal(0, exit);
+        Assert.Empty(cli.Calls);
+        Assert.Equal(plainOutput, output);
+        Assert.Equal(1, shotExit);
+        Assert.Equal(plainShotExit, shotExit);
+        Assert.Equal(plainShotOutput, shotOutput);
+        Assert.Equal(NoteDay(plain.Path), NoteDay(data.Path));
+        Assert.DoesNotContain("checkpoint", NoteDay(data.Path) ?? string.Empty);
+    }
+
+    // AC-3: a day changed on disk since it was shown refuses the checkpoint and makes no call.
+    [Fact]
+    public void ContextNote_ChangedOnDisk_MakesNoCall()
+    {
+        using TempFolder plain = new TempFolder();
+        NoteFolder(data.Path, NoteOn);
+        NoteFolder(plain.Path, NoteOff);
+        const string Edited = "{\"entries\":[{\"kind\":\"arrival\",\"time\":\"08:00\"}]}";
+        FakeContextCli cli = NoteCli();
+
+        (int exit, string output) = NoteSession(data.Path, cli, EditAtFirstKey(data.Path, Edited), "checkpoint #1 Review");
+        (_, string plainOutput) = NoteSession(plain.Path, null, EditAtFirstKey(plain.Path, Edited), "checkpoint #1 Review");
+
+        Assert.Equal(0, exit);
+        Assert.Empty(cli.Calls);
+        Assert.Contains("changed on disk since it was shown", output);
+        Assert.Equal(plainOutput, output);
+        Assert.Equal(Edited, NoteDay(data.Path));
+    }
+
+    private static Action<int> EditAtFirstKey(string folder, string contents) => key =>
+    {
+        if (key == 1)
+        {
+            File.WriteAllText(NoteDayPath(folder), contents);
+        }
+    };
+
+    // AC-4: Context not installed: booked, same output as with the setting off, exit 0, no hint.
+    [Fact]
+    public void ContextNote_ContextMissing_BooksQuietly()
+    {
+        using TempFolder plain = new TempFolder();
+        NoteFolder(data.Path, NoteOn);
+        NoteFolder(plain.Path, NoteOff);
+        FakeContextCli missing = FakeContextCli.Missing();
+
+        (int exit, string output) = NoteSession(data.Path, missing, null, "checkpoint #1 Review");
+        (int shotExit, string shotOutput) = NoteShot(data.Path, missing, "checkpoint", "9:00", "#1", "Spec");
+        (_, string plainOutput) = NoteSession(plain.Path, null, null, "checkpoint #1 Review");
+        (_, string plainShotOutput) = NoteShot(plain.Path, null, "checkpoint", "9:00", "#1", "Spec");
+
+        Assert.Equal(0, exit);
+        Assert.Equal(0, shotExit);
+        Assert.Equal([NoteCall, NoteCall], missing.Calls);
+        Assert.Equal(plainOutput, output);
+        Assert.Equal(plainShotOutput, shotOutput);
+        Assert.DoesNotContain("Context", output);
+        Assert.DoesNotContain("Context", shotOutput);
+        Assert.Equal(NoteDay(plain.Path), NoteDay(data.Path));
+    }
+
+    // AC-5: a failed or timed-out item run keeps the checkpoint and shows the yellow line; Context's stdout never shows.
+    [Theory]
+    [InlineData(1, false)]
+    [InlineData(-1, true)]
+    public void ContextNote_RunFails_Session_ShowsTheYellowHint(int exitCode, bool timedOut)
+    {
+        NoteFolder(data.Path, NoteOn);
+        FakeContextCli cli = NoteCli(exitCode, "SECRET", timedOut);
+        TestConsole console = new TestConsole().Interactive().EmitAnsiSequences();
+        console.Profile.Width = 200;
+        console.Profile.Height = 80;
+        console.Input.PushTextWithEnter("checkpoint #1 Review");
+        console.Input.PushTextWithEnter("quit");
+
+        int exit = new App(console, EodClock(), new DayStore(data.Path), contextCli: cli).Run([]);
+        (_, string plain) = NoteSession(data.Path, NoteCli(exitCode, "SECRET", timedOut), null, "checkpoint 9:00 #1 Spec");
+
+        Assert.Equal(0, exit);
+        Assert.Equal(NoteCall, Assert.Single(cli.Calls));
+        Assert.Contains(MeetingEntry("17:00", "Review", 1234), NoteDay(data.Path));
+        Assert.Matches(@"\x1b\[(33|93|38;5;11|38;5;3)m" + Regex.Escape(NoteHint), console.Output);
+        AssertOnHintRow(LastLayout(plain), NoteHint);
+        Assert.DoesNotContain("SECRET", console.Output);
+        Assert.DoesNotContain("SECRET", plain);
+    }
+
+    // AC-5: the one-shot prints the yellow line once, exit 0.
+    [Theory]
+    [InlineData(1, false)]
+    [InlineData(-1, true)]
+    public void ContextNote_RunFails_OneShot_ShowsTheYellowLine(int exitCode, bool timedOut)
+    {
+        NoteFolder(data.Path, NoteOn);
+        FakeContextCli cli = NoteCli(exitCode, "SECRET", timedOut);
+        TestConsole console = new TestConsole().Interactive().EmitAnsiSequences();
+        console.Profile.Width = 200;
+
+        int exit = new App(console, EodClock(), new DayStore(data.Path), contextCli: cli).Run(["checkpoint", "#1", "Review"]);
+        (int plainExit, string plain) = NoteShot(data.Path, NoteCli(exitCode, "SECRET", timedOut), "checkpoint", "9:00", "#1", "Spec");
+
+        Assert.Equal(0, exit);
+        Assert.Equal(0, plainExit);
+        Assert.Equal(NoteCall, Assert.Single(cli.Calls));
+        Assert.Contains(MeetingEntry("17:00", "Review", 1234), NoteDay(data.Path));
+        Assert.Matches(@"\x1b\[(33|93|38;5;11|38;5;3)m" + Regex.Escape(NoteHint), console.Output);
+        Assert.Equal(NoteHint, plain.Trim());
+        Assert.DoesNotContain("SECRET", console.Output);
+    }
+
+    // AC-6: when Context is asked, the day file on disk already holds the new checkpoint.
+    [Fact]
+    public void ContextNote_RunsAfterTheDayWasSaved()
+    {
+        NoteFolder(data.Path, NoteOn);
+        FakeContextCli cli = NoteCli();
+        List<bool> saved = [];
+        DayEntry review = new DayEntry(EntryKind.Checkpoint, new TimeOnly(17, 0), "Review", 1234);
+        DayEntry spec = new DayEntry(EntryKind.Checkpoint, new TimeOnly(9, 0), "Spec", 1234);
+        DayEntry expected = review;
+        cli.OnItem = () => saved.Add(new DayStore(data.Path).Load(new DateOnly(2026, 11, 20)).Entries.Contains(expected));
+
+        NoteSession(data.Path, cli, null, "checkpoint #1 Review");
+        expected = spec;
+        NoteShot(data.Path, cli, "checkpoint", "9:00", "#1", "Spec");
+
+        Assert.Equal([true, true], saved);
+    }
 }
