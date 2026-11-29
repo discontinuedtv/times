@@ -134,6 +134,28 @@ public sealed class CheckInReminderTests
         Assert.Equal("No arrival booked yet today. Book it from the Times menu.", CheckInReminder.Text(notice, canBook: false));
     }
 
+    // Job 498, AC-4: a booked notice names its time as H:mm.
+    [Theory]
+    [InlineData(9, 32, "Arrival booked at 9:32.")]
+    [InlineData(10, 5, "Arrival booked at 10:05.")]
+    public void BookingText_Booked_NamesTheTime(int hour, int minute, string expected)
+    {
+        CheckInNotice notice = new CheckInNotice(Workday, new TimeOnly(hour, minute));
+
+        Assert.Equal(expected, CheckInReminder.BookingText(new ReminderBooking(notice, null)));
+    }
+
+    // Job 498, AC-4: a failed booking says so and gives the error row.
+    [Fact]
+    public void BookingText_NotBooked_GivesTheError()
+    {
+        CheckInNotice notice = new CheckInNotice(Workday, new TimeOnly(9, 32));
+        ReminderBooking booking = new ReminderBooking(notice, "Times did not answer.");
+
+        Assert.False(booking.Booked);
+        Assert.Equal("Arrival not booked: Times did not answer.", CheckInReminder.BookingText(booking));
+    }
+
     // AC-7: the osascript arguments hold only the fixed macOS text and title.
     [Fact]
     public void MacScriptArguments_AreTheFixedScript()

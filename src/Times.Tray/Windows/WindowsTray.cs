@@ -72,6 +72,7 @@ internal sealed class WindowsTray : IDisposable
         using WindowsTray tray = new WindowsTray(controller, ui);
         controller.Changed += (_, _) => tray.ui.Post(_ => tray.Apply(), null);
         controller.ReminderDue += (_, notice) => tray.ui.Post(_ => tray.ShowReminder(notice), null);
+        controller.ReminderBooked += (_, booking) => tray.ui.Post(_ => tray.ShowBooking(booking), null);
         tray.Apply();
         controller.Start();
         Application.Run();
@@ -92,6 +93,14 @@ internal sealed class WindowsTray : IDisposable
     {
         shownNotice = notice;
         notifyIcon.ShowBalloonTip(0, CheckInReminder.Title, CheckInReminder.Text(notice, canBook: true), ToolTipIcon.Info);
+    }
+
+    // Confirms a booking from the reminder with a second balloon. The first click took the notice, so a click on this
+    // one books nothing.
+    private void ShowBooking(ReminderBooking booking)
+    {
+        ToolTipIcon icon = booking.Booked ? ToolTipIcon.Info : ToolTipIcon.Warning;
+        notifyIcon.ShowBalloonTip(0, CheckInReminder.Title, CheckInReminder.BookingText(booking), icon);
     }
 
     // Puts the current model on the menu: as many disabled info items as rows, the enabled actions, icon and tooltip.
