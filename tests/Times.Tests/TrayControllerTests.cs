@@ -674,8 +674,8 @@ public sealed class TrayControllerTests : IDisposable
         await TickAt(10, 2);
         Assert.Equal(2, notices.Count);
 
-        await TickAt(10, 32);
-        await TickAt(11, 32);
+        await TickAt(10, 32); // first notice (9:32) + 60 min
+        await TickAt(11, 32); // first notice (9:32) + 120 min
         Assert.Equal(2, notices.Count);
 
         await TickAt(9, 45, day: 28);
