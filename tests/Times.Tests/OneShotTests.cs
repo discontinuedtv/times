@@ -940,6 +940,23 @@ public sealed class OneShotTests : IDisposable
         }
     }
 
+    // 501 AC-1, AC-2: the one-shot prints the reading line before the todos table; none without Context.
+    [Fact]
+    public void Eod_OneShot_ReadingLine_BeforeTodos_AndNotWithoutContext()
+    {
+        File.WriteAllText(EodFile, ArrivedAtEight);
+        FakeContextCli cli = new FakeContextCli(FakeContextCli.Ok("{\"todos\":[{\"due\":null,\"time\":null,\"text\":\"T01\",\"note\":null}]}"));
+
+        (_, string output) = EodShot(cli, false, "eod", "--plan", "Ship");
+
+        Assert.Contains("Reading Context todos…", output);
+        Assert.True(output.IndexOf("Reading Context todos…", StringComparison.Ordinal) < output.IndexOf("T01", StringComparison.Ordinal));
+
+        File.WriteAllText(EodFile, ArrivedAtEight);
+        (_, string without) = EodShot(null, false, "eod", "--plan", "Ship");
+        Assert.DoesNotContain("Reading Context todos", without);
+    }
+
     // AC-9: Context warnings and an invalid plan do not change the exit code.
     [Fact]
     public void Eod_OneShot_ContextWarnings_ExitZero()
