@@ -428,3 +428,4 @@ store call, prompt or argument check; red `Pro.Locked`); `devops` and `devops di
 
 ## Lessons
 - Write a test for every case an acceptance criterion names (each boundary, each input kind, each order); don't count on existing tests to cover it.
+- After editing CLAUDE.md, README.md or MANUAL.md, rewrap the changed paragraph so no line runs past the width of the lines around it.
