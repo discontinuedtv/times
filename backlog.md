@@ -121,7 +121,7 @@ The order of the lines is the priority. Add items with `python3 factory/tools/jo
 - [x] Second instance guard: on start, take a lock file in the data folder (removed on every exit; a lock left by a crashed run is detected and taken over). If another Times already holds it, show a red line and exit with a non-zero code instead of letting two copies overwrite each other's day files. Also refuse to save a day file that changed on disk since it was loaded, with a red hint to reload. → 117-second-instance-guard
 - [x] Balance corrections: a command with an alias books a manual adjustment to the flexitime balance on the current day (plus or minus hours and minutes, with a reason checked like other names), for example a starting balance or paid-out overtime. The day view shows it and the balance includes it; old day files without corrections load as before. Builds on the daily target and flexitime balance. (after: Daily target and flexitime balance) → 121-balance-corrections
 - [x] [#68](backlog/068-size-check-when-a-day-file.md) Size check when a day file is written → 496-day-file-size-check.7179c2f99df9468cb53d49e768e11f3f
-- [ ] [#62](backlog/062-tray-confirm-a-booking-made-from.md) Tray: confirm a booking made from the reminder
+- [x] [#62](backlog/062-tray-confirm-a-booking-made-from.md) Tray: confirm a booking made from the reminder → 498-tray-booking-confirmation.8110fa5eef61419bb95f3d9ffdb2b073
 - [ ] [#63](backlog/063-tray-remind-again-after-a-missed.md) Tray: remind again after a missed check-in balloon
 - [ ] [#10](backlog/010-checkpoint-opens-context-note.md) Checkpoint opens Context note (after: Context#101)
 - [x] [#11](backlog/011-calendar-to-checkpoints.md) Calendar to checkpoints (after: Context#17) → 312-calendar-to-checkpoints
