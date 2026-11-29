@@ -157,3 +157,4 @@ The order of the lines is the priority. Add items with `python3 factory/tools/jo
 - [h] [#82](backlog/082-try-teams-call-tracking-with-a.md) Try Teams call tracking with a real Teams
 - [ ] [#83](backlog/083-checkpoint-open-the-context-note-without.md) Checkpoint: open the Context note without blocking input
 - [?] [#84](backlog/084-run-the-tests-on-pull-requests.md) Run the tests on pull requests
+- [?] [#85](backlog/085-release-only-from-main-not-from.md) Release only from main, not from a pushed tag
