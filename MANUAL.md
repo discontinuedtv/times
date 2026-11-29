@@ -1003,12 +1003,12 @@ and out without a terminal window. Start it from a copy of the Times source with
 `dotnet run --project src/Times.Tray` (macOS and Windows only). It shows no window and, on macOS, no Dock icon. The icon is
 a filled circle while you are checked in (working or on a break) and a ring otherwise.
 
-Its menu starts with grey status rows: `Working since 8:15`, `On a break since 12:00`,
-`Not checked in` or `Absent today`, then the running checkpoint (`Checkpoint: Design (#1234) since
-9:00`), then `Left today: 3:12` or `Over target: 0:20` (not on an absent day). Below them are
-**Arrive**, **Break**, **Break end** and **Leave**: each books now, like `times arrive` and the others, and only the ones
-that fit your state can be chosen. **Refresh** reads the state again, and **Quit** closes the app.
-The state is also read when the app starts, every minute and whenever you open the menu.
+Its menu starts with grey status rows: `Working since 8:15`, `On a break since 12:00`, `Not checked
+in` or `Absent today`, then the running checkpoint (`Checkpoint: Design (#1234) since 9:00`), then
+`Left today: 3:12` or `Over target: 0:20` (not on an absent day). Below them are **Arrive**,
+**Break**, **Break end** and **Leave**: each books now, like `times arrive` and the others, and only
+the ones that fit your state can be chosen. **Refresh** reads the state again, and **Quit** closes
+the app. The state is also read when the app starts, every minute and whenever you open the menu.
 
 The app keeps no data of its own: it runs the installed `tm` (from the `TIMES_TM` variable if set
 to a full path, otherwise `~/.dotnet/tools`, otherwise your `PATH`), so your day files stay the
