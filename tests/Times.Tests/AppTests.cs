@@ -19336,7 +19336,7 @@ public sealed class AppTests : IDisposable
     [InlineData("checkpoint #2 Review", false)]
     [InlineData("checkpoint #1", false)]
     [InlineData("checkpoint #x Review", false)]
-    [InlineData("checkpoint #1 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", false)]
+    [InlineData("checkpoint #1 {long}", false)]
     public void ContextNote_RefusedBooking_MakesNoCall(string line, bool absence)
     {
         using TempFolder plain = new TempFolder();
@@ -19348,6 +19348,8 @@ public sealed class AppTests : IDisposable
             File.WriteAllText(NoteDayPath(plain.Path), "{\"absence\":\"vacation\",\"entries\":[]}");
         }
 
+        // {long} stands for a name one character longer than allowed.
+        line = line.Replace("{long}", new string('x', ProjectList.MaxTitleLength + 1), StringComparison.Ordinal);
         FakeContextCli cli = NoteCli();
         string[] args = line.Split(' ');
 
