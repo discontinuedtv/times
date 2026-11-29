@@ -4042,8 +4042,34 @@ internal sealed class App
             workItem = projects.Projects[number - 1].WorkItem;
         }
 
-        return Save(Name, new DayEntry(EntryKind.Checkpoint, at, checkpoint, workItem));
+        CommandResult saved = Save(Name, new DayEntry(EntryKind.Checkpoint, at, checkpoint, workItem));
+        return saved.Failed || workItem is not { } item ? saved : OpenContextNote(item);
     }
+
+    // After a checkpoint with a work item was saved: with context-note on and today shown, asks Context to open the
+    // item's note (context item <n> --open). Context missing gives nothing; a failed or timed-out run gives a yellow
+    // line that says the booking is kept. Context's output is never shown.
+    private CommandResult OpenContextNote(int workItem)
+    {
+        if (contextCli is null || !ShowsToday() || !ContextNoteOn())
+        {
+            return CommandResult.None;
+        }
+
+        string number = workItem.ToString(CultureInfo.InvariantCulture);
+        ContextRun? run = contextCli.Run(["item", number, "--open"]);
+        if (run is null || run.Succeeded)
+        {
+            return CommandResult.None;
+        }
+
+        return new CommandResult(hint: new Markup($"[yellow]! Checkpoint booked, but Context could not open #{number}.[/]"));
+    }
+
+    // The context-note setting, read per call; off when settings.json is missing, unreadable or the setting is not registered.
+    private bool ContextNoteOn() =>
+        settings.TryGet(SettingsRegistry.ContextNoteName, out Setting setting) && setting.Kind == SettingKind.OnOff
+            && LoadSettings(out SettingValues values) is null && values.IsOn(SettingsRegistry.ContextNoteName);
 
     // Splits off the first space- or tab-separated token. The rest keeps its inner spacing.
     private static (string Token, string Remainder) SplitToken(string text)

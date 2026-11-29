@@ -10,7 +10,7 @@ public sealed class SettingsRegistryTests
         Setting setting = all[0];
 
         Assert.Equal(
-            ["daily-target", "alert-target", "alert-limit", "checkin-reminder", "check-breaks", "check-max-work", "check-rest", "holiday-country", "holiday-state", "vacation-days", "report-rounding", "update-mode", "update-channel"],
+            ["daily-target", "alert-target", "alert-limit", "checkin-reminder", "check-breaks", "check-max-work", "check-rest", "holiday-country", "holiday-state", "vacation-days", "report-rounding", "update-mode", "update-channel", "context-note"],
             all.Select(s => s.Name));
         Assert.Equal("daily-target", setting.Name);
         Assert.Equal("Daily work target in minutes (480 = 8:00)", setting.Description);
@@ -126,6 +126,23 @@ public sealed class SettingsRegistryTests
         Assert.Equal(["stable", "beta", "develop"], channel.Options);
         Assert.Equal("stable", channel.Default);
         Assert.False(string.IsNullOrWhiteSpace(channel.Description));
+    }
+
+    // AC-1 (500): context-note is an OnOff setting, default off, registered directly after update-channel (last).
+    [Fact]
+    public void CreateDefault_RegistersContextNoteLast_OffByDefault()
+    {
+        SettingsRegistry registry = SettingsRegistry.CreateDefault();
+        IReadOnlyList<Setting> all = registry.Settings;
+
+        Assert.True(registry.TryGet(SettingsRegistry.ContextNoteName, out Setting note));
+        Assert.Equal("context-note", note.Name);
+        Assert.Equal(SettingKind.OnOff, note.Kind);
+        Assert.False(Assert.IsType<bool>(note.Default));
+        Assert.Equal("Open the work item's Context note when a checkpoint with a #project is booked today", note.Description);
+        int index = all.ToList().FindIndex(s => s.Name == "context-note");
+        Assert.Equal(all.Count - 1, index);
+        Assert.Equal("update-channel", all[index - 1].Name);
     }
 
     // AC-1

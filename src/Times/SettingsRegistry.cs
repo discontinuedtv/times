@@ -169,6 +169,9 @@ internal sealed partial class SettingsRegistry
     /// <summary>The name of the setting that picks which releases count as updates.</summary>
     public const string UpdateChannelName = "update-channel";
 
+    /// <summary>The name of the on/off setting that opens the work item's Context note when a checkpoint is booked today.</summary>
+    public const string ContextNoteName = "context-note";
+
     /// <summary>The registry the app ships with: each feature registers its settings here.</summary>
     public static SettingsRegistry CreateDefault()
     {
@@ -192,6 +195,7 @@ internal sealed partial class SettingsRegistry
             [UpdateNotifyOnly, UpdateInstallOnQuit, UpdateInstallAndRestart]);
         registry.RegisterChoice(UpdateChannelName, "Which releases count as updates", UpdateChecker.Stable,
             [UpdateChecker.Stable, UpdateChecker.Beta, UpdateChecker.Develop]);
+        registry.RegisterOnOff(ContextNoteName, "Open the work item's Context note when a checkpoint with a #project is booked today", false);
         return registry;
     }
 

@@ -255,6 +255,7 @@ panel says why, shows the defaults and saves nothing until the file is fixed or 
 | `vacation-days` | number, 0 to 366 | 30 | Your vacation days per calendar year. `vacation` shows them with the days taken, planned and left. |
 | `update-mode` | `notify only`, `install on quit`, `install and restart` | `notify only` | What Times does when it finds a newer version at start (see [Updates](#updates)). |
 | `update-channel` | `stable`, `beta`, `develop` | `stable` | Which releases count as updates: `stable` takes proper releases only, `beta` also `-beta` versions, `develop` also `-develop` builds. |
+| `context-note` | on/off | off | When on, booking a checkpoint with a `#project` on today opens that work item's note in Context (`context item <n> --open`). Without Context nothing happens. |
 
 ### Azure DevOps
 
