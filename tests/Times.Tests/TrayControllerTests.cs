@@ -316,7 +316,8 @@ public sealed class TrayControllerTests : IDisposable
     private void AnswerDue() =>
         runner.Answer = arguments => ProcessResult.Exited(0, arguments == "status --json" ? DueStatus() : string.Empty);
 
-    // Job 307, AC-5: once for a due refresh, with the date and the clock's minute; not again that date.
+    // Job 307, AC-5 (job 499: its refreshes stay within RemindAgainAfter): once for a due refresh, with the date and the
+    // clock's minute; not again before the second notice may come.
     [Fact]
     public async Task DueRefresh_RaisesReminderOnce_PerDate()
     {
@@ -613,5 +614,253 @@ public sealed class TrayControllerTests : IDisposable
         await Done(booking);
 
         Assert.Empty(events.OfType<ReminderBooking>());
+    }
+
+    // Job 499: sets the clock, fires the refresh timer and waits for that refresh.
+    private async Task TickAt(int hour, int minute, int second = 0, int day = 27)
+    {
+        time.UtcNow = new DateTimeOffset(2026, 10, day, hour, minute, second, TimeSpan.Zero);
+        time.Timers[0].Fire();
+        await Done(controller.RefreshCompleted);
+    }
+
+    private void AnswerWith(string status) =>
+        runner.Answer = arguments => ProcessResult.Exited(0, arguments == "status --json" ? status : string.Empty);
+
+    // Job 499: starts at 9:32 with a due status; the first notice is raised.
+    private async Task<ConcurrentQueue<CheckInNotice>> StartedWithFirstNotice(int second = 0, int day = 27)
+    {
+        time.UtcNow = new DateTimeOffset(2026, 10, day, 9, 32, second, TimeSpan.Zero);
+        AnswerDue();
+        ConcurrentQueue<CheckInNotice> notices = Reminders();
+        await Done(controller.Start());
+        Assert.Equal(new TimeOnly(9, 32), Assert.Single(notices).Time);
+        return notices;
+    }
+
+    // Job 499, AC-1: due refreshes before the first notice's minute + 30 min raise nothing more (boundary 10:01:59).
+    [Fact]
+    public async Task RemindAgain_BeforeThirtyMinutes_RaisesNothing()
+    {
+        ConcurrentQueue<CheckInNotice> notices = await StartedWithFirstNotice(second: 40);
+
+        await TickAt(9, 45);
+        await TickAt(10, 1, 59);
+
+        Assert.Equal(3, runner.Calls.Count);
+        Assert.Single(notices);
+    }
+
+    // Job 499, AC-1: the first due refresh at 10:02:00 raises the second notice at its own minute and the date.
+    [Fact]
+    public async Task RemindAgain_AtThirtyMinutes_RaisesTheSecondNotice()
+    {
+        ConcurrentQueue<CheckInNotice> notices = await StartedWithFirstNotice(second: 40);
+        await TickAt(10, 1, 59);
+        Assert.Single(notices);
+
+        await TickAt(10, 2, 0);
+
+        Assert.Equal(
+            [(new DateOnly(2026, 10, 27), new TimeOnly(9, 32)), (new DateOnly(2026, 10, 27), new TimeOnly(10, 2))],
+            notices.Select(n => (n.Date, n.Time)));
+    }
+
+    // Job 499, AC-2: after two notices, nothing more that date (+60, +120 min); the next date starts again.
+    [Fact]
+    public async Task RemindAgain_AtMostTwoPerDate_ThenTheNextDateStartsAgain()
+    {
+        ConcurrentQueue<CheckInNotice> notices = await StartedWithFirstNotice();
+        await TickAt(10, 2);
+        Assert.Equal(2, notices.Count);
+
+        await TickAt(10, 32);
+        await TickAt(11, 32);
+        Assert.Equal(2, notices.Count);
+
+        await TickAt(9, 45, day: 28);
+        await TickAt(10, 14, day: 28);
+        Assert.Equal(3, notices.Count);
+        await TickAt(10, 15, day: 28);
+        await TickAt(11, 15, day: 28);
+
+        Assert.Equal(
+            [
+                (new DateOnly(2026, 10, 27), new TimeOnly(9, 32)), (new DateOnly(2026, 10, 27), new TimeOnly(10, 2)),
+                (new DateOnly(2026, 10, 28), new TimeOnly(9, 45)), (new DateOnly(2026, 10, 28), new TimeOnly(10, 15)),
+            ],
+            notices.Select(n => (n.Date, n.Time)));
+    }
+
+    // Job 499, AC-3: not due when the second notice's time comes (idle, then working): nothing; the next due refresh
+    // raises it at its own minute.
+    [Fact]
+    public async Task RemindAgain_NotDueAtThirtyMinutes_WaitsForTheNextDueRefresh()
+    {
+        ConcurrentQueue<CheckInNotice> notices = await StartedWithFirstNotice();
+
+        idle.Since = TimeSpan.FromMinutes(5);
+        await TickAt(10, 2);
+        Assert.Single(notices);
+
+        idle.Since = TimeSpan.FromSeconds(10);
+        AnswerWith(DueStatus("working", "\"10:00\""));
+        await TickAt(10, 3);
+        Assert.Single(notices);
+
+        AnswerDue();
+        await TickAt(10, 7);
+
+        Assert.Equal(2, notices.Count);
+        Assert.Equal(new TimeOnly(10, 7), notices.Last().Time);
+    }
+
+    // Job 499, AC-4: once a click booked the notice (tm arrive exit 0, status still due), no second notice; the click
+    // comes after 30 min, so even the action's own refresh raises nothing.
+    [Fact]
+    public async Task RemindAgain_AfterAClickThatBooked_RaisesNothing()
+    {
+        ConcurrentQueue<CheckInNotice> notices = await StartedWithFirstNotice();
+        time.UtcNow = new DateTimeOffset(2026, 10, 27, 10, 5, 0, TimeSpan.Zero);
+
+        await Done(controller.ArriveFromReminder(notices.First()));
+        await TickAt(10, 10);
+        await TickAt(11, 0);
+
+        Assert.Equal(["status --json", "arrive 9:32", "status --json", "status --json", "status --json"], runner.CommandLines);
+        Assert.Single(notices);
+    }
+
+    // Job 499, AC-4: a click whose tm arrive failed (status still out) also stops the second notice.
+    [Fact]
+    public async Task RemindAgain_AfterAClickThatFailed_RaisesNothing()
+    {
+        ConcurrentQueue<CheckInNotice> notices = await StartedWithFirstNotice();
+        runner.Answer = arguments => arguments == "status --json"
+            ? ProcessResult.Exited(0, DueStatus())
+            : ProcessResult.Exited(1, "arrive: failed\n");
+        ConcurrentQueue<ReminderBooking> bookings = new();
+        controller.ReminderBooked += (_, booking) => bookings.Enqueue(booking);
+        time.UtcNow = new DateTimeOffset(2026, 10, 27, 9, 40, 0, TimeSpan.Zero);
+
+        await Done(controller.ArriveFromReminder(notices.First()));
+        Assert.False(Assert.Single(bookings).Booked);
+        AnswerDue();
+        await TickAt(10, 2);
+        await TickAt(10, 30);
+
+        Assert.Single(notices);
+    }
+
+    // Job 499, AC-4: a click with a notice of another date runs nothing, so the second notice still comes.
+    [Fact]
+    public async Task RemindAgain_AfterAClickOnAnotherDate_StillComes()
+    {
+        ConcurrentQueue<CheckInNotice> notices = await StartedWithFirstNotice(day: 28);
+
+        await Done(controller.ArriveFromReminder(Notice932()));
+        Assert.Equal(["status --json"], runner.CommandLines);
+        await TickAt(10, 2, day: 28);
+
+        Assert.Equal(2, notices.Count);
+        Assert.Equal((new DateOnly(2026, 10, 28), new TimeOnly(10, 2)), (notices.Last().Date, notices.Last().Time));
+    }
+
+    // Job 499, AC-4: a click while Arrive is disabled runs nothing, so the second notice still comes once due again.
+    [Fact]
+    public async Task RemindAgain_AfterAClickWithArriveDisabled_StillComes()
+    {
+        ConcurrentQueue<CheckInNotice> notices = await StartedWithFirstNotice();
+        AnswerWith(DueStatus("working", "\"09:35\""));
+        await TickAt(9, 40);
+        Assert.False(controller.Model.CanRun(TrayAction.Arrive));
+
+        await Done(controller.ArriveFromReminder(notices.First()));
+        AnswerDue();
+        await TickAt(10, 2);
+
+        Assert.DoesNotContain("arrive 9:32", runner.CommandLines);
+        Assert.Equal(2, notices.Count);
+        Assert.Equal(new TimeOnly(10, 2), notices.Last().Time);
+    }
+
+    // Job 499, AC-4: a click while another action runs is ignored, so the second notice still comes.
+    [Fact]
+    public async Task RemindAgain_AfterAClickWhileAnActionRuns_StillComes()
+    {
+        ConcurrentQueue<CheckInNotice> notices = await StartedWithFirstNotice();
+        TaskCompletionSource<ProcessResult> hold = runner.Hold();
+        Task action = controller.Run(TrayAction.Arrive);
+        await Done(runner.WhenCalls(2));
+
+        Task fromReminder = controller.ArriveFromReminder(notices.First());
+        Assert.Same(action, fromReminder);
+        hold.SetResult(ProcessResult.Exited(1, "arrive: failed\n"));
+        await Done(action);
+        await TickAt(10, 2);
+
+        Assert.DoesNotContain("arrive 9:32", runner.CommandLines);
+        Assert.Equal(2, notices.Count);
+        Assert.Equal(new TimeOnly(10, 2), notices.Last().Time);
+    }
+
+    // Job 499, AC-5: booked another way (working, then out with an arrival): not due, nothing; due again later the
+    // same date: the second notice, then nothing more.
+    [Fact]
+    public async Task RemindAgain_BookedAnotherWay_NothingUntilDueAgain()
+    {
+        ConcurrentQueue<CheckInNotice> notices = await StartedWithFirstNotice();
+
+        AnswerWith(DueStatus("working", "\"09:50\""));
+        await TickAt(10, 5);
+        AnswerWith(DueStatus("out", "\"09:50\""));
+        await TickAt(10, 10);
+        Assert.Single(notices);
+
+        AnswerDue();
+        await TickAt(10, 15);
+        Assert.Equal(2, notices.Count);
+        Assert.Equal(new TimeOnly(10, 15), notices.Last().Time);
+
+        await TickAt(11, 0);
+        Assert.Equal(2, notices.Count);
+    }
+
+    // Job 499, AC-6: a failed refresh at 10:02 raises nothing and does not count; the next due refresh raises the second.
+    [Theory]
+    [MemberData(nameof(Failures))]
+    public async Task RemindAgain_FailedRefresh_RaisesNothing_AndDoesNotCount(int index)
+    {
+        ConcurrentQueue<CheckInNotice> notices = await StartedWithFirstNotice();
+        runner.Answer = _ => FailureCases[index].Result;
+        await TickAt(10, 2);
+        Assert.Equal([FailureCases[index].Row], controller.Model.InfoRows);
+        Assert.Single(notices);
+
+        AnswerDue();
+        await TickAt(10, 3);
+
+        Assert.Equal(2, notices.Count);
+        Assert.Equal(new TimeOnly(10, 3), notices.Last().Time);
+    }
+
+    // Job 499, AC-6: a due refresh that completes after Dispose raises nothing, and nothing runs after it.
+    [Fact]
+    public async Task RemindAgain_RefreshCompletingAfterDispose_RaisesNothing()
+    {
+        ConcurrentQueue<CheckInNotice> notices = await StartedWithFirstNotice();
+        TaskCompletionSource<ProcessResult> hold = runner.Hold();
+        time.UtcNow = new DateTimeOffset(2026, 10, 27, 10, 2, 0, TimeSpan.Zero);
+        time.Timers[0].Fire();
+        Task refresh = controller.RefreshCompleted;
+        await Done(runner.WhenCalls(2));
+
+        controller.Dispose();
+        hold.SetResult(ProcessResult.Exited(0, DueStatus()));
+        await Done(refresh);
+        await Done(controller.Refresh());
+
+        Assert.Single(notices);
+        Assert.Equal(2, runner.Calls.Count);
     }
 }

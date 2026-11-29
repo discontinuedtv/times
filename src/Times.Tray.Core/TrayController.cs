@@ -6,7 +6,10 @@ namespace Times.Tray;
 /// and after every action, and runs the actions. Only one operation runs at a time: a refresh asked for while one runs
 /// joins it, and a second action while one runs is ignored. <see cref="Changed"/> is raised on a worker thread.
 /// After each refresh that <c>tm</c> answered, <see cref="CheckInReminder.IsDue"/> is checked against the clock and the
-/// <see cref="IIdleSource"/>; <see cref="ReminderDue"/> is raised at most once per date while the tray runs.
+/// <see cref="IIdleSource"/>; <see cref="ReminderDue"/> is raised at most <see cref="CheckInReminder.NoticesPerDate"/>
+/// times per date while the tray runs: the first due refresh, then once more at the first due refresh at or after the
+/// first notice's minute plus <see cref="CheckInReminder.RemindAgainAfter"/>, unless an <see cref="ArriveFromReminder"/>
+/// for that date ran <c>tm arrive</c>.
 /// </summary>
 internal sealed class TrayController : IDisposable
 {
@@ -29,7 +32,10 @@ internal sealed class TrayController : IDisposable
     private bool actionRunning;
     private bool started;
     private bool disposed;
-    private DateOnly? remindedOn;
+    private DateOnly? reminderDate;
+    private int noticesRaised;
+    private DateTime firstNoticeAt;
+    private bool clickedOnDate;
     private TrayMenuModel model = TrayMenuModel.Initial;
 
     /// <param name="locate">Finds <c>tm</c> before every run (<see cref="TmLocator.Find()"/>), <c>null</c> if it is missing.</param>
@@ -46,8 +52,11 @@ internal sealed class TrayController : IDisposable
     public event EventHandler? Changed;
 
     /// <summary>
-    /// Raised on a worker thread when the check-in reminder is due, at most once per date while the tray runs, after
-    /// <see cref="Changed"/>; never after <see cref="Dispose"/>. The shell shows the notice.
+    /// Raised on a worker thread when the check-in reminder is due, after <see cref="Changed"/>; never after
+    /// <see cref="Dispose"/>. At most <see cref="CheckInReminder.NoticesPerDate"/> times per date while the tray runs:
+    /// the first due refresh, then the first due refresh at or after the first notice's minute plus
+    /// <see cref="CheckInReminder.RemindAgainAfter"/>, unless an <see cref="ArriveFromReminder"/> for that date ran
+    /// <c>tm arrive</c>. The shell shows the notice.
     /// </summary>
     public event EventHandler<CheckInNotice>? ReminderDue;
 
@@ -127,7 +136,7 @@ internal sealed class TrayController : IDisposable
     /// Books the arrival at the time <paramref name="notice"/> was shown (<c>tm arrive H:mm</c>), then refreshes, like
     /// <see cref="Run"/> with <see cref="TrayAction.Arrive"/>. Runs nothing when the clock's date is not the notice's,
     /// when Arrive is disabled (already arrived), while another action runs, or after <see cref="Dispose"/>. When it
-    /// runs, <see cref="ReminderBooked"/> follows.
+    /// runs, <see cref="ReminderBooked"/> follows and no further <see cref="ReminderDue"/> is raised for the notice's date.
     /// </summary>
     public Task ArriveFromReminder(CheckInNotice notice) =>
         RunAction(TrayAction.Arrive, ["arrive", CheckInReminder.Time(notice.Time)], notice);
@@ -144,6 +153,11 @@ internal sealed class TrayController : IDisposable
             }
 
             actionRunning = true;
+            if (notice is not null)
+            {
+                MarkClicked(notice.Date);
+            }
+
             Task previous = current;
             model = model.Loading();
             current = Task.Run(() => ActionCoreAsync(previous, arguments, notice));
@@ -202,7 +216,7 @@ internal sealed class TrayController : IDisposable
     }
 
     // Sets the model and raises Changed, unless disposed. A refresh never replaces an action's Loading row. With a
-    // status that was published, then checks the reminder and raises ReminderDue once per date.
+    // status that was published, then checks the reminder and raises ReminderDue when DueNotice gives a notice.
     private void Publish(TrayMenuModel next, TrayStatus? status, bool fromAction)
     {
         lock (gate)
@@ -222,7 +236,9 @@ internal sealed class TrayController : IDisposable
         }
     }
 
-    // The notice when the reminder is due now and was not raised for its date yet (then marks the date), or null.
+    // The notice when the reminder is due now and one more notice is allowed for its date (then counts it), or null:
+    // the first notice of a date, then a second one from the first notice's minute plus RemindAgainAfter on, unless a
+    // notice of that date was clicked.
     private CheckInNotice? DueNotice(TrayStatus status)
     {
         DateTime localNow = time.GetLocalNow().DateTime;
@@ -234,15 +250,53 @@ internal sealed class TrayController : IDisposable
         CheckInNotice notice = CheckInReminder.Notice(localNow);
         lock (gate)
         {
-            if (disposed || remindedOn == notice.Date)
+            if (disposed)
             {
                 return null;
             }
 
-            remindedOn = notice.Date;
+            StartDate(notice.Date);
+            bool allowed = noticesRaised switch
+            {
+                0 => true,
+                < CheckInReminder.NoticesPerDate => !clickedOnDate
+                    && localNow >= firstNoticeAt + CheckInReminder.RemindAgainAfter,
+                _ => false,
+            };
+            if (!allowed)
+            {
+                return null;
+            }
+
+            if (noticesRaised == 0)
+            {
+                firstNoticeAt = notice.Date.ToDateTime(notice.Time);
+            }
+
+            noticesRaised++;
         }
 
         return notice;
+    }
+
+    // Marks the date as booked from a notice: no further notice that date. Called under the gate.
+    private void MarkClicked(DateOnly date)
+    {
+        StartDate(date);
+        clickedOnDate = true;
+    }
+
+    // Resets the reminder state when it is for another date. Called under the gate.
+    private void StartDate(DateOnly date)
+    {
+        if (reminderDate == date)
+        {
+            return;
+        }
+
+        reminderDate = date;
+        noticesRaised = 0;
+        clickedOnDate = false;
     }
 
     // The model for tm status --json, with the parsed status when tm answered with one.

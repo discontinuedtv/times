@@ -41,11 +41,19 @@ internal sealed class ReminderBooking
 /// When the tray reminds the user to book the arrival, and what the notice says (pure). The reminder is due on a
 /// Monday to Friday that is today, still <see cref="TrayState.Out"/> with no arrival and no public holiday, from the
 /// <c>checkin-reminder</c> time on, while the user is active (input within <see cref="ActiveWithin"/>, or unknown).
+/// The tray shows at most <see cref="NoticesPerDate"/> notices per date: the second one no earlier than
+/// <see cref="RemindAgainAfter"/> after the first notice's minute, and only when no notice of that date was clicked.
 /// </summary>
 internal static class CheckInReminder
 {
     /// <summary>The user counts as active when the last input is less than this long ago.</summary>
     public static readonly TimeSpan ActiveWithin = TimeSpan.FromMinutes(5);
+
+    /// <summary>How long after the first notice's minute the second notice of a date may come, while still due.</summary>
+    public static readonly TimeSpan RemindAgainAfter = TimeSpan.FromMinutes(30);
+
+    /// <summary>The most notices the tray raises for one date while it runs.</summary>
+    public const int NoticesPerDate = 2;
 
     /// <summary>The first sentence of every notice.</summary>
     public const string Lead = "No arrival booked yet today.";

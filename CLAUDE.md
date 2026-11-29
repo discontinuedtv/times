@@ -339,7 +339,9 @@ store call, prompt or argument check; red `Pro.Locked`); `devops` and `devops di
   **Check-in reminder:** after each refresh `tm` answered, `TrayController` checks `CheckInReminder.IsDue` (pure: status date
   is the local date, Monday–Friday, `out`, no arrival, no holiday, at or after `reminder`, last input under
   `ActiveWithin` 5 min or unknown, from `IIdleSource`) and raises `ReminderDue` (worker thread) with a `CheckInNotice`
-  (date, minute) at most once per date per run; `ArriveFromReminder` runs `tm arrive H:mm` with the notice time (not on
+  (date, minute) at most `CheckInReminder.NoticesPerDate` (2) times per date per run: the first due refresh, then the
+  first due refresh at or after the first notice's minute plus `CheckInReminder.RemindAgainAfter` (30 min), unless an
+  `ArriveFromReminder` for that date ran `tm arrive`; `ArriveFromReminder` runs `tm arrive H:mm` with the notice time (not on
   another date, not when Arrive is disabled, not during an action). macOS: idle from CoreGraphics
   `CGEventSourceSecondsSinceLastEventType` (by path), notice through `osascript` (absolute path) with the fixed
   `CheckInReminder.MacScriptArguments` (no click booking); Windows: `GetLastInputInfo`, `NotifyIcon.ShowBalloonTip`,
