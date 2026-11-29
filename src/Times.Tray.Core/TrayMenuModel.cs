@@ -72,10 +72,15 @@ internal sealed class TrayMenuModel
             rows.Add($"Checkpoint: {name}{item} since {TrayText.Time(checkpoint.Since)}");
         }
 
-        string left = status.LeftMinutes < 0
-            ? $"Over target: {TrayText.Duration(status.LeftMinutes)}"
-            : $"Left today: {TrayText.Duration(status.LeftMinutes)}";
-        rows.Add(left);
+        // An absent day owes no work, so it shows no left row (and no tooltip suffix).
+        string? left = null;
+        if (status.State != TrayState.Absent)
+        {
+            left = status.LeftMinutes < 0
+                ? $"Over target: {TrayText.Duration(status.LeftMinutes)}"
+                : $"Left today: {TrayText.Duration(status.LeftMinutes)}";
+            rows.Add(left);
+        }
 
         TrayAction[] actions = status.State switch
         {
@@ -85,7 +90,7 @@ internal sealed class TrayMenuModel
             _ => [],
         };
         TrayIconState icon = status.State is TrayState.Working or TrayState.Break ? TrayIconState.In : TrayIconState.Out;
-        return new TrayMenuModel(rows, actions, icon, $"Times · {rows[0]} · {left}");
+        return new TrayMenuModel(rows, actions, icon, left is null ? $"Times · {rows[0]}" : $"Times · {rows[0]} · {left}");
     }
 
     /// <summary>An error in place of the status: one info row, no action, the out icon.</summary>

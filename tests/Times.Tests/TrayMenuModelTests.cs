@@ -60,9 +60,27 @@ public sealed class TrayMenuModelTests
     {
         TrayMenuModel model = TrayMenuModel.FromStatus(Status(TrayState.Absent, null, 480));
 
-        Assert.Equal(["Absent today", "Left today: 8:00"], model.InfoRows);
+        Assert.Equal(["Absent today"], model.InfoRows);
         Assert.Empty(Enabled(model));
         Assert.Equal(TrayIconState.Out, model.Icon);
+        Assert.Equal("Times · Absent today", model.Tooltip);
+    }
+
+    [Fact]
+    public void Absent_NegativeLeft_HasNoLeftRow()
+    {
+        TrayMenuModel model = TrayMenuModel.FromStatus(Status(TrayState.Absent, null, -20));
+
+        Assert.Equal(["Absent today"], model.InfoRows);
+    }
+
+    [Fact]
+    public void Absent_Loading_KeepsNoLeftRow()
+    {
+        TrayMenuModel model = TrayMenuModel.FromStatus(Status(TrayState.Absent, null, 480)).Loading();
+
+        Assert.Equal(["Loading…"], model.InfoRows);
+        Assert.Equal("Times · Loading…", model.Tooltip);
     }
 
     [Theory]
