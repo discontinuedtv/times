@@ -1005,7 +1005,7 @@ a filled circle while you are checked in (working or on a break) and a ring othe
 
 Its menu starts with grey status rows: `Working since 8:15`, `On a break since 12:00`,
 `Not checked in` or `Absent today`, then the running checkpoint (`Checkpoint: Design (#1234) since
-9:00`), then `Left today: 3:12` or `Over target: 0:20`. Below them are **Arrive**, **Break**,
+9:00`), then `Left today: 3:12` or `Over target: 0:20` (not on an absent day). Below them are **Arrive**, **Break**,
 **Break end** and **Leave**: each books now, like `times arrive` and the others, and only the ones
 that fit your state can be chosen. **Refresh** reads the state again, and **Quit** closes the app.
 The state is also read when the app starts, every minute and whenever you open the menu.
