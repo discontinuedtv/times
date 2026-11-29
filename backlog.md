@@ -146,7 +146,7 @@ The order of the lines is the priority. Add items with `python3 factory/tools/jo
 - [x] [#44](backlog/044-one-shot-help.md) One-shot help → 350-one-shot-help
 - [x] [#47](backlog/047-windows-prerelease-update-check.md) Windows prerelease update check
 - [x] [#52](backlog/052-unknown-key-reason-on-pro-activate.md) Unknown key reason on pro activate → 399-unknown-key-reason-on-pro.e6e3c776773b4d47bc96cd1e3485a4ce
-- [ ] [#58](backlog/058-show-a-reading-line-before-eod.md) Show a reading line before eod reads Context todos
+- [x] [#58](backlog/058-show-a-reading-line-before-eod.md) Show a reading line before eod reads Context todos → 501-eod-reading-line.fee66167e9fb4cdb9aa6b304a12891b0
 - [ ] [#60](backlog/060-tray-no-left-today-row-on.md) Tray: no Left today row on an absent day
 - [ ] [#61](backlog/061-tray-windows-icon-check-and-handle.md) Tray: Windows icon check and handle cleanup
 - [ ] [#69](backlog/069-keep-the-home-office-mark-when.md) Keep the home-office mark when import replaces a day
