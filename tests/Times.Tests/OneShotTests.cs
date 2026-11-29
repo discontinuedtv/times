@@ -978,7 +978,7 @@ public sealed class OneShotTests : IDisposable
         (int exit, string output) = EodShot(FakeContextCli.Missing(), false, "eod", "--plan", "Ship");
 
         Assert.Equal(0, exit);
-        Assert.DoesNotContain("Context", output);
+        Assert.DoesNotContain("Context", output.Replace("Reading Context todos…", string.Empty, StringComparison.Ordinal));
         Assert.DoesNotContain("Todos", output);
         Assert.Contains("- Ship", output);
     }

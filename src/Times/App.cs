@@ -1791,6 +1791,12 @@ internal sealed class App
         parts.Add(groups.Count == 0 ? new Markup("[grey]No checkpoints on this day.[/]") : SummaryView(today, groups));
 
         bool context = false;
+        if (contextCli is not null)
+        {
+            // The todos run can block for up to 10 s: say so first (the next redraw clears the line).
+            console.MarkupLine("[grey]Reading Context todos…[/]");
+        }
+
         if (contextCli?.Run(["todos", "--json"]) is { } todos)
         {
             context = true;
