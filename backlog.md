@@ -155,3 +155,4 @@ The order of the lines is the priority. Add items with `python3 factory/tools/jo
 - [ ] [#74](backlog/074-readme-take-the-signing-key-from.md) README: take the signing key from the release tag
 - [ ] [#77](backlog/077-sync-send-exits-1-when-a.md) Sync send exits 1 when a work item fails
 - [h] [#82](backlog/082-try-teams-call-tracking-with-a.md) Try Teams call tracking with a real Teams
+- [ ] [#83](backlog/083-checkpoint-open-the-context-note-without.md) Checkpoint: open the Context note without blocking input
