@@ -475,7 +475,8 @@ To remove the tool, see [Uninstall](#uninstall).
 - `src/Times.Tray.Core/`: the menu bar / tray app's logic (no packages).
 - `src/Times.Tray/`: the tray app's shell on the OS's own tray API (macOS `NSStatusItem`, Windows `NotifyIcon`), no packages.
 - `tests/Times.Tests/`: the tests, one test class per production class.
-- `.github/`: the release workflow (`workflows/release.yml`) and its scripts.
+- `.github/`: the release workflow (`workflows/release.yml`) and its scripts, and the pull request
+  workflow (`workflows/pull-request.yml`).
 
 ## Releasing
 
@@ -530,3 +531,10 @@ protection on `main`.
 A tag that is not SemVer (`v1.2`, `v1.2.3.4`, `v01.2.3`) fails, and no release is made.
 `help` shows the running version, and `<Version>` in `src/Times/Times.csproj` stays the default
 for local builds.
+
+**Pull requests.** Every pull request into `develop` or `main` runs the build and tests
+(`dotnet test -c Release`, as for a push to `develop`) in `.github/workflows/pull-request.yml`,
+which reports one check named `PR tests`. It packs, signs and releases nothing and uses no
+secrets. To merge only on green tests, require the `PR tests` check in the branch protection of
+`develop` and `main`. A pull request can change that workflow too, so review changes under
+`.github/` by hand.

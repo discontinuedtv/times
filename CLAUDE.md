@@ -402,6 +402,13 @@ store call, prompt or argument check; red `Pro.Locked`); `devops` and `devops di
     (`tests/Times.Tests/WorkflowYaml.cs`), so reformatting the YAML does not break them.
     `<Version>0.1.0</Version>` is only the local default; `help` shows the running version above
     `Data folder:`.
+  - `.github/workflows/pull-request.yml`: on every pull request into `develop` or `main` (opened,
+    synchronize, reopened, ready_for_review; no path filter), one job with the fixed check name `PR tests`
+    runs release.yml's `dotnet test -c Release` on its runner, with nothing granted at the top, only
+    `contents: read` for the job, no secrets, a checkout without credentials and the same pinned SHAs as
+    release.yml; a newer push to the PR cancels the older run. It only tests (no pack, sign or release).
+    Branch protection can require `PR tests`. Tests: `tests/Times.Tests/PullRequestWorkflowTests.cs`
+    (through `WorkflowYaml`, which reads `{}` as an empty mapping and refuses every other flow collection).
 - **Style:**
   - Write all output through an injected `IAnsiConsole`, never `Console.*` or the static
     `AnsiConsole.*` methods (except in `Program.cs`). Tests use `TestConsole` and assert on `.Output`.
