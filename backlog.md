@@ -157,5 +157,5 @@ The order of the lines is the priority. Add items with `python3 factory/tools/jo
 - [h] [#82](backlog/082-try-teams-call-tracking-with-a.md) Try Teams call tracking with a real Teams
 - [ ] [#83](backlog/083-checkpoint-open-the-context-note-without.md) Checkpoint: open the Context note without blocking input
 - [x] [#84](backlog/084-run-the-tests-on-pull-requests.md) Run the tests on pull requests → 527-pr-tests.d15962cea1034bb2b5f15c0aebe0de19
-- [ ] [#85](backlog/085-release-only-from-main-not-from.md) Release only from main, not from a pushed tag
+- [x] [#85](backlog/085-release-only-from-main-not-from.md) Release only from main, not from a pushed tag → 528-release-from-main.d48a1fb3a5444f518933361141e24aa7
 - [ ] [#86](backlog/086-make-restore-work-in-a-fresh.md) Make restore work in a fresh worktree without ./nupkg
