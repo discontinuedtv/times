@@ -2,13 +2,13 @@
 # - A push to develop makes a prerelease X.Y.(Z+1)-develop.<run number>, one patch above the
 #   highest release tag (.github/scripts/develop-version.sh). A push that changes only `backlog.md`
 #   and/or files under `backlog/` is skipped (paths-ignore), so it makes no prerelease; a push that
-#   also changes anything else still builds. Path filters do not apply to pushed vX.Y.Z tags (GitHub
-#   does not evaluate paths/paths-ignore for tag pushes), so a tag always runs the release.
+#   also changes anything else still builds.
 # - A merged pull request from develop into main titled "release vX.Y.Z" makes the release vX.Y.Z
 #   (and its tag) on the merge commit (.github/scripts/release-pr-version.sh). Closed-unmerged PRs,
 #   PRs from other branches and fork PRs are skipped by the job's if:.
-# - A pushed version tag vX.Y.Z makes the release for that tag. The tag's commit must be on main,
-#   and -develop tags are refused (those are only made by develop builds).
+# - Releases are made only from a merged release pull request into main. A pushed tag releases
+#   nothing: tags do not trigger this workflow, and the Version step refuses every push that is not
+#   to the develop branch, before anything is built.
 # - After a proper release vX.Y.Z, every -develop prerelease below X.Y.Z is deleted with its tag
 #   (.github/scripts/old-prereleases.sh); proper releases and newer prereleases stay. A failed prune
 #   only warns (continue-on-error), the release still counts.
@@ -27,8 +27,6 @@ on:
   push:
     branches:
       - "develop"
-    tags:
-      - "v*"
     paths-ignore:
       - "backlog.md"
       - "backlog/**"
@@ -52,8 +50,8 @@ jobs:
         with:
           # No later step needs git credentials (gh uses GH_TOKEN), so the write token is not left in .git/config.
           persist-credentials: false
-          # All history and tags: develop builds read the release tags, and release tags are
-          # checked against origin/main (without it the check fails rather than passes).
+          # All history and tags: develop builds and release PRs read the release tags, and a release PR's
+          # merge commit is checked against origin/main (without it the check fails rather than passes).
           fetch-depth: 0
           # A release PR builds its merge commit; empty for pushes, which keep the pushed commit.
           ref: ${{ github.event.pull_request.merge_commit_sha }}
@@ -110,26 +108,15 @@ jobs:
             fi
             TAG="v$VERSION"
             TARGET="$MERGE_SHA"
-          elif [ "$GITHUB_REF_TYPE" = "branch" ]; then
+          elif [ "$GITHUB_REF_TYPE" = "branch" ] && [ "$GITHUB_REF_NAME" = "develop" ]; then
             # Push to develop: one patch above the highest release tag, as a prerelease.
             VERSION="$(git tag --list 'v*' | sh .github/scripts/develop-version.sh "$GITHUB_RUN_NUMBER")"
             TAG="v$VERSION"
             TARGET="$GITHUB_SHA"
           else
-            # Pushed tag: refuse develop tags and tags whose commit is not on main.
-            case "$GITHUB_REF_NAME" in
-              *-develop*)
-                echo "Tag '$GITHUB_REF_NAME' is a develop tag; only develop builds make those" >&2
-                exit 1
-                ;;
-            esac
-            if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
-              echo "Tag '$GITHUB_REF_NAME' is not on main; release tags must be made on main" >&2
-              exit 1
-            fi
-            VERSION="${GITHUB_REF_NAME#v}"
-            TAG="$GITHUB_REF_NAME"
-            TARGET="$GITHUB_SHA"
+            # Anything else (a pushed tag, a push to another branch): no release, before anything is built.
+            echo "Releases are made only from a merged release pull request into main" >&2
+            exit 1
           fi
           # Check the version where it enters, before it reaches msbuild (-p: would split on ';').
           # LC_ALL=C: the [A-Za-z] ranges mean ASCII letters only, whatever the runner's locale.

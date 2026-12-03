@@ -509,26 +509,12 @@ nothing before or after). A title whose tag already exists, or with a `-develop`
 no release is made. A pull request that is closed without merging, or one from another branch or a
 fork, releases nothing.
 
-**Releasing from a tag.** As an alternative, merge `develop` into `main`, tag the merge on `main`
-with `v` plus a SemVer version and push both:
-
-```sh
-git checkout main
-git merge --no-ff develop
-git tag v1.2.3
-git push origin main
-git push origin v1.2.3
-```
-
-The workflow then does the same with version `1.2.3` taken from the tag (without the `v`), and
-creates the release `v1.2.3` on the tagged commit. A tag with a pre-release part, such as
-`v1.2.3-beta.1`, makes a pre-release.
-A release tag whose commit is not on `main` fails before anything is built, and so does a
-hand-pushed `-develop` tag (only develop builds make those).
-These checks live in the workflow file of the tagged commit, so they catch mistakes, not someone
-who can push and edit `release.yml`; to enforce them, add a GitHub tag ruleset for `v*` and branch
-protection on `main`.
-A tag that is not SemVer (`v1.2`, `v1.2.3.4`, `v01.2.3`) fails, and no release is made.
+This is the only way to release. A pushed tag (such as `v1.2.3`) makes no release: tags do not
+start the workflow, and its Version step refuses any push that is not to `develop` before anything
+is built. These checks live in the workflow file, so they catch mistakes, not someone who can push
+and edit `release.yml`; to enforce them, add branch protection on `main`.
+A title whose version is not SemVer (`release v1.2`, `release v1.2.3.4`, `release v01.2.3`) fails,
+and no release is made.
 `help` shows the running version, and `<Version>` in `src/Times/Times.csproj` stays the default
 for local builds.
 

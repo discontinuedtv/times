@@ -17,6 +17,8 @@ public sealed class ToolPackagingTests
 
     private static readonly string RepoRoot = FindRepoRoot();
 
+    private const string RefusalMessage = "Releases are made only from a merged release pull request into main";
+
     // AC-1
     [Fact]
     public void ProjectFile_PacksAsToolNamedTm()
@@ -196,9 +198,23 @@ public sealed class ToolPackagingTests
 
         int next = readme.IndexOf("\n## ", releasing + 1, StringComparison.Ordinal);
         string section = next < 0 ? readme[releasing..] : readme[releasing..next];
-        Assert.Contains("git tag v1.2.3", section, StringComparison.Ordinal);
-        Assert.Contains("git push origin v1.2.3", section, StringComparison.Ordinal);
         Assert.Contains(".github/workflows/release.yml", section, StringComparison.Ordinal);
+    }
+
+    // AC-7 (528): README releases only through the release pull request; a pushed tag makes no release.
+    [Fact]
+    public void Readme_ReleasingHasNoTagReleaseAndSaysATagReleasesNothing()
+    {
+        string section = ReadmeSection("## Releasing");
+        string flat = Regex.Replace(section, @"\s+", " ");
+
+        Assert.DoesNotContain("git tag v1.2.3", section, StringComparison.Ordinal);
+        Assert.DoesNotContain("git push origin v1.2.3", section, StringComparison.Ordinal);
+        Assert.DoesNotContain("Releasing from a tag", section, StringComparison.Ordinal);
+        Assert.Contains(".github/workflows/release.yml", section, StringComparison.Ordinal);
+        Assert.Contains("\ngh pr create --base main --head develop --title \"release v1.2.3\"\n", section, StringComparison.Ordinal);
+        Assert.Contains("A pushed tag (such as `v1.2.3`) makes no release", flat, StringComparison.Ordinal);
+        Assert.Contains("branch protection on `main`", flat, StringComparison.Ordinal);
     }
 
     // AC-1, AC-6 (089; replaces the line-based checks from 070, 071, 072, 075 and 081 on triggers,
@@ -240,10 +256,12 @@ public sealed class ToolPackagingTests
     }
 
     // AC-7 (089): the structure check fails on an unpinned action, a wider token and an extra trigger.
+    // AC-1 (528): and on the v* tag trigger put back.
     [Theory]
     [InlineData("unpinned checkout")]
     [InlineData("write-all")]
     [InlineData("workflow_dispatch")]
+    [InlineData("tags")]
     public void ReleaseWorkflow_StructureCheckFailsOnUnsafeCopy(string change)
     {
         string workflow = ReadWorkflow();
@@ -251,6 +269,7 @@ public sealed class ToolPackagingTests
         {
             "unpinned checkout" => ReplaceOnce(workflow, CheckoutAction + " # v4.4.0", "actions/checkout@v4"),
             "write-all" => ReplaceOnce(workflow, "permissions:\n  contents: write\n", "permissions: write-all\n"),
+            "tags" => ReplaceOnce(workflow, "    paths-ignore:\n", "    tags:\n      - \"v*\"\n    paths-ignore:\n"),
             _ => ReplaceOnce(workflow, "\non:\n", "\non:\n  workflow_dispatch:\n"),
         };
 
@@ -269,7 +288,7 @@ public sealed class ToolPackagingTests
         Assert.Contains("backlog.md", workflow[..name], StringComparison.Ordinal);
     }
 
-    // AC-3 (304)
+    // AC-3 (304), AC-6 (528): the header covers backlog-only pushes and says a pushed tag releases nothing.
     [Fact]
     public void ReleaseWorkflow_HeaderCommentCoversBacklogFilesAndTags()
     {
@@ -277,7 +296,10 @@ public sealed class ToolPackagingTests
         string header = Regex.Replace(workflow[..workflow.IndexOf("\nname: Release\n", StringComparison.Ordinal)], @"\s*\n#\s*", " ");
 
         Assert.Contains("only `backlog.md` and/or files under `backlog/`", header, StringComparison.Ordinal);
-        Assert.Contains("Path filters do not apply to pushed vX.Y.Z tags", header, StringComparison.Ordinal);
+        Assert.DoesNotContain("pushed version tag", header, StringComparison.Ordinal);
+        Assert.DoesNotContain("pushed vX.Y.Z tags", header, StringComparison.Ordinal);
+        Assert.Contains("Releases are made only from a merged release pull request into main", header, StringComparison.Ordinal);
+        Assert.Contains("A pushed tag releases nothing", header, StringComparison.Ordinal);
     }
 
     // AC-1, AC-2 (304)
@@ -293,17 +315,17 @@ public sealed class ToolPackagingTests
         Assert.Equal(["main"], Strings(Map(on["pull_request"])["branches"]));
     }
 
-    // AC-2 (070)
+    // AC-2 (070), AC-4 (528): VERSION is exported by the Version step (never taken from a tag ref) before tests and pack.
     [Fact]
-    public void ReleaseWorkflow_TestsBeforePack_AndPacksWithVersionFromTag()
+    public void ReleaseWorkflow_TestsBeforePack_AndPacksWithExportedVersion()
     {
         string scripts = string.Join("\n", RunScripts(ReadWorkflow()));
 
-        int strip = scripts.IndexOf("VERSION=\"${GITHUB_REF_NAME#v}\"", StringComparison.Ordinal);
+        int export = scripts.IndexOf("echo \"VERSION=$VERSION\" >> \"$GITHUB_ENV\"", StringComparison.Ordinal);
         int test = scripts.IndexOf("dotnet test -c Release", StringComparison.Ordinal);
         int pack = scripts.IndexOf("dotnet pack src/Times -c Release -p:Version=\"$VERSION\"", StringComparison.Ordinal);
-        Assert.True(strip >= 0, "no VERSION=\"${GITHUB_REF_NAME#v}\" in a run script");
-        Assert.True(test > strip, "dotnet test must run after VERSION is set");
+        Assert.True(export >= 0, "no VERSION export to $GITHUB_ENV in a run script");
+        Assert.True(test > export, "dotnet test must run after VERSION is set");
         Assert.True(pack > test, "dotnet pack must run after dotnet test");
         Assert.DoesNotContain(RunScripts(ReadWorkflow()), script => script.Contains("dotnet test", StringComparison.Ordinal) && script.Contains("-p:Version", StringComparison.Ordinal));
     }
@@ -774,7 +796,8 @@ public sealed class ToolPackagingTests
         Assert.True(grep > locale, "LC_ALL=C must be set before the first grep");
     }
 
-    // AC-3 (071), AC-5 (072): pull_request first, then develop push, then tag push; one SemVer check after all three.
+    // AC-3 (071), AC-5 (072), AC-4 (528): pull_request first, then the develop push, then a refusing else;
+    // one SemVer check after them.
     [Fact]
     public void ReleaseWorkflow_DevelopPushComputesVersionFromTags()
     {
@@ -782,21 +805,24 @@ public sealed class ToolPackagingTests
 
         int pr = script.IndexOf("if [ \"$GITHUB_EVENT_NAME\" = \"pull_request\" ]; then", StringComparison.Ordinal);
         int prTarget = script.IndexOf("TARGET=\"$MERGE_SHA\"", StringComparison.Ordinal);
-        int branch = script.IndexOf("elif [ \"$GITHUB_REF_TYPE\" = \"branch\" ]; then", StringComparison.Ordinal);
+        int branch = script.IndexOf("elif [ \"$GITHUB_REF_TYPE\" = \"branch\" ] && [ \"$GITHUB_REF_NAME\" = \"develop\" ]; then", StringComparison.Ordinal);
         int compute = script.IndexOf("VERSION=\"$(git tag --list 'v*' | sh .github/scripts/develop-version.sh \"$GITHUB_RUN_NUMBER\")\"", StringComparison.Ordinal);
         int tag = script.IndexOf("TAG=\"v$VERSION\"", branch, StringComparison.Ordinal);
         int developTarget = script.IndexOf("TARGET=\"$GITHUB_SHA\"", branch, StringComparison.Ordinal);
         int otherwise = LineIndex(script, "else", branch);
-        int fromRef = script.IndexOf("VERSION=\"${GITHUB_REF_NAME#v}\"", StringComparison.Ordinal);
-        int refTag = script.IndexOf("TAG=\"$GITHUB_REF_NAME\"", StringComparison.Ordinal);
-        int refTarget = script.IndexOf("TARGET=\"$GITHUB_SHA\"", refTag, StringComparison.Ordinal);
-        int fi = LineIndex(script, "fi", refTarget);
+        int refuse = script.IndexOf("echo \"" + RefusalMessage + "\" >&2", StringComparison.Ordinal);
+        int exit = LineIndex(script, "exit 1", refuse);
+        int fi = LineIndex(script, "fi", exit);
         int check = script.IndexOf(SemVerGrep, StringComparison.Ordinal);
         Assert.True(pr >= 0, "no GITHUB_EVENT_NAME pull_request test");
+        Assert.True(branch >= 0, "the develop branch must test GITHUB_REF_TYPE = branch and GITHUB_REF_NAME = develop");
         Assert.True(pr < prTarget && prTarget < branch, "the pull_request branch must come first and set TARGET");
         Assert.True(branch < compute && compute < tag && tag < developTarget && developTarget < otherwise, "develop branch must compute VERSION, TAG and TARGET");
-        Assert.True(otherwise < fromRef && fromRef < refTag && refTag < refTarget && refTarget < fi, "tag push must take VERSION and TAG from the ref and TARGET from GITHUB_SHA");
-        Assert.True(fi < check, "the SemVer check must come after all three branches");
+        Assert.True(otherwise < refuse && refuse < exit && exit < fi, "every other event must be refused in the else branch");
+        Assert.Equal(-1, LineIndex(script[(otherwise + 1)..fi], "else", 0));
+        Assert.DoesNotContain("elif", script[otherwise..fi], StringComparison.Ordinal);
+        Assert.DoesNotContain("VERSION=", script[otherwise..fi], StringComparison.Ordinal);
+        Assert.True(fi < check, "the SemVer check must come after all branches");
         Assert.True(File.Exists(Path.Combine(RepoRoot, ".github", "scripts", "develop-version.sh")));
     }
 
@@ -939,29 +965,73 @@ public sealed class ToolPackagingTests
         Assert.DoesNotMatch(@"[^""]\$version", code.Replace("v$version", "", StringComparison.Ordinal));
     }
 
-    // AC-4 (071), AC-5 (072)
+    // AC-4 (528, replaces the tag-push checks of 071 and 072): no run script takes a version or tag from a
+    // pushed ref, and the refusal runs before dotnet test.
     [Fact]
-    public void ReleaseWorkflow_TagPushRefusesDevelopTagsAndTagsNotOnMain()
+    public void ReleaseWorkflow_HasNoTagPushBranch_AndRefusesBeforeTests()
     {
         List<string> scripts = RunScripts(ReadWorkflow());
         string all = string.Join("\n", scripts);
-        string script = VersionScript();
 
-        int otherwise = LineIndex(script, "else", 0);
-        int develop = script.IndexOf("*-develop*)", StringComparison.Ordinal);
-        int main = script.IndexOf("if ! git merge-base --is-ancestor \"$GITHUB_SHA\" origin/main; then", StringComparison.Ordinal);
-        int fromRef = script.IndexOf("VERSION=\"${GITHUB_REF_NAME#v}\"", StringComparison.Ordinal);
-        Assert.True(develop > otherwise, "no -develop refusal in the tag branch");
-        Assert.True(main > develop, "no main-ancestor check after the -develop refusal");
-        Assert.True(fromRef > main, "both checks must run before VERSION is taken from the tag");
-        Assert.Contains(">&2", script[develop..main], StringComparison.Ordinal);
-        Assert.Contains("exit 1", script[develop..main], StringComparison.Ordinal);
-        Assert.Contains(">&2", script[main..fromRef], StringComparison.Ordinal);
-        Assert.Contains("exit 1", script[main..fromRef], StringComparison.Ordinal);
+        Assert.All(scripts, script =>
+        {
+            Assert.DoesNotContain("GITHUB_REF_NAME#v", script, StringComparison.Ordinal);
+            Assert.DoesNotContain("TAG=\"$GITHUB_REF_NAME\"", script, StringComparison.Ordinal);
+            Assert.DoesNotContain("--is-ancestor \"$GITHUB_SHA\"", script, StringComparison.Ordinal);
+            Assert.DoesNotContain("*-develop*)", script, StringComparison.Ordinal);
+        });
+        int refuse = all.IndexOf(RefusalMessage, StringComparison.Ordinal);
+        Assert.True(refuse >= 0, "no refusal message in a run script");
+        Assert.True(refuse < all.IndexOf("dotnet test", StringComparison.Ordinal), "the refusal must run before dotnet test");
+        Assert.Contains("TARGET=\"$GITHUB_SHA\"", VersionScript(), StringComparison.Ordinal);
+    }
 
-        int test = all.IndexOf("dotnet test", StringComparison.Ordinal);
-        Assert.True(all.IndexOf("--is-ancestor", StringComparison.Ordinal) < test, "the main check must run before dotnet test");
-        Assert.True(all.IndexOf("*-develop*)", StringComparison.Ordinal) < test, "the -develop check must run before dotnet test");
+    // AC-2, AC-3 (528): the Version step, run as the runner does (bash -e), refuses a pushed tag of every kind
+    // and a push to any branch but develop, before any git command and without writing to $GITHUB_ENV.
+    [Theory]
+    [InlineData("tag", "v1.2.3")]
+    [InlineData("tag", "v1.2.3-beta.1")]
+    [InlineData("tag", "v1.2.3-develop.4")]
+    [InlineData("branch", "main")]
+    [InlineData("branch", "feature")]
+    public async Task ReleaseWorkflow_VersionStepRefusesPushesOtherThanDevelop(string refType, string refName)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        using TempFolder work = new TempFolder();
+        string script = Path.Combine(work.Path, "version.sh");
+        string env = Path.Combine(work.Path, "github-env");
+        File.WriteAllText(script, VersionScript());
+        File.WriteAllText(env, "");
+
+        ProcessStartInfo startInfo = new ProcessStartInfo("bash")
+        {
+            WorkingDirectory = work.Path,
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+        };
+        startInfo.ArgumentList.Add("-e");
+        startInfo.ArgumentList.Add(script);
+        startInfo.Environment.Clear();
+        startInfo.Environment["GITHUB_EVENT_NAME"] = "push";
+        startInfo.Environment["GITHUB_REF_TYPE"] = refType;
+        startInfo.Environment["GITHUB_REF_NAME"] = refName;
+        startInfo.Environment["GITHUB_ENV"] = env;
+
+        using Process process = Process.Start(startInfo)!;
+        process.StandardInput.Close();
+        Task<string> error = process.StandardError.ReadToEndAsync();
+        await process.StandardOutput.ReadToEndAsync();
+        await process.WaitForExitAsync();
+
+        Assert.NotEqual(0, process.ExitCode);
+        Assert.Equal(RefusalMessage, (await error).Trim());
+        Assert.Equal(0, new FileInfo(env).Length);
     }
 
     // AC-6 (071), AC-6 (072): the release lands on $TARGET (the merge commit for a release PR).
@@ -976,7 +1046,7 @@ public sealed class ToolPackagingTests
         Assert.DoesNotContain("$GITHUB_SHA", release, StringComparison.Ordinal);
     }
 
-    // AC-7 (071)
+    // AC-7 (071), AC-7 (528): develop builds, then the release PR as the only release command.
     [Fact]
     public void Readme_ReleasingDescribesDevelopBuildsThenReleaseFromMain()
     {
@@ -984,48 +1054,33 @@ public sealed class ToolPackagingTests
 
         int develop = section.IndexOf("-develop.<run>", StringComparison.Ordinal);
         Assert.True(develop >= 0, "README '## Releasing' does not describe develop builds");
-        string[] commands =
-        [
-            "git checkout main",
-            "git merge --no-ff develop",
-            "git tag v1.2.3",
-            "git push origin main",
-            "git push origin v1.2.3",
-        ];
         int at = section.IndexOf("```sh", StringComparison.Ordinal);
         Assert.True(at > develop, "the release commands must come after the develop builds");
-        foreach (string command in commands)
-        {
-            int next = section.IndexOf("\n" + command + "\n", at, StringComparison.Ordinal);
-            Assert.True(next > at, "'" + command + "' missing or out of order");
-            at = next;
-        }
+        Assert.True(section.IndexOf("\ngh pr create --base main --head develop --title \"release v1.2.3\"\n", at, StringComparison.Ordinal) > at, "the release PR command must follow");
+        Assert.Single(Regex.Matches(section, "```sh"));
 
         string flat = Regex.Replace(section, @"\s+", " ");
         Assert.Contains("Every push to `develop`", flat, StringComparison.Ordinal);
         Assert.Contains("prerelease", flat, StringComparison.Ordinal);
-        Assert.Contains("A release tag whose commit is not on `main` fails", flat, StringComparison.Ordinal);
-        Assert.Contains("hand-pushed `-develop` tag", flat, StringComparison.Ordinal);
+        Assert.Contains("This is the only way to release", flat, StringComparison.Ordinal);
     }
 
-    // AC-7 (072): after develop builds, releasing by a merged develop -> main PR; tag push stays the alternative.
+    // AC-7 (072), AC-7 (528): after develop builds, releasing by a merged develop -> main PR, with no tag alternative.
     [Fact]
-    public void Readme_ReleasingDescribesReleasePullRequestBeforeTagAlternative()
+    public void Readme_ReleasingDescribesReleasePullRequestWithoutTagAlternative()
     {
         string section = ReadmeSection("## Releasing");
         string flat = Regex.Replace(section, @"\s+", " ");
 
         int develop = section.IndexOf("-develop.<run>", StringComparison.Ordinal);
         int pr = section.IndexOf("\ngh pr create --base main --head develop --title \"release v1.2.3\"\n", StringComparison.Ordinal);
-        int tag = section.IndexOf("\ngit tag v1.2.3\n", StringComparison.Ordinal);
         Assert.True(develop >= 0 && pr > develop, "the release PR command must come after the develop builds");
-        Assert.True(tag > pr, "the tag push must stay documented, after the release PR");
         Assert.Contains("Open a pull request from `develop` into `main` titled `release v1.2.3` and merge it", flat, StringComparison.Ordinal);
         Assert.Contains("The title must be exactly `release vX.Y.Z`", flat, StringComparison.Ordinal);
         Assert.Contains("A title whose tag already exists, or with a `-develop` version, fails", flat, StringComparison.Ordinal);
         Assert.Contains("closed without merging, or one from another branch or a fork, releases nothing", flat, StringComparison.Ordinal);
         Assert.Contains("on the merge commit", flat, StringComparison.Ordinal);
-        Assert.Contains("As an alternative", flat, StringComparison.Ordinal);
+        Assert.DoesNotContain("As an alternative", flat, StringComparison.Ordinal);
     }
 
     // AC-7 (071)
@@ -1055,6 +1110,24 @@ public sealed class ToolPackagingTests
 
         Assert.Contains("a merged `develop` -> `main` pull request titled `release vX.Y.Z`", note, StringComparison.Ordinal);
         Assert.Contains("made on the merge commit", note, StringComparison.Ordinal);
+    }
+
+    // AC-8 (528)
+    [Fact]
+    public void ClaudeMd_ReleaseWorkflowNoteHasNoTagRelease()
+    {
+        string claude = File.ReadAllText(Path.Combine(RepoRoot, "CLAUDE.md")).ReplaceLineEndings("\n");
+        int start = claude.IndexOf("`.github/workflows/release.yml`:", StringComparison.Ordinal);
+        Assert.True(start >= 0, "CLAUDE.md has no release.yml layout note");
+        int end = claude.IndexOf("\n  - ", start, StringComparison.Ordinal);
+        string note = Regex.Replace(end < 0 ? claude[start..] : claude[start..end], @"\s+", " ");
+
+        Assert.DoesNotContain("pushed `vX.Y.Z` tag", note, StringComparison.Ordinal);
+        Assert.DoesNotContain("release tag takes its version from the tag", note, StringComparison.Ordinal);
+        Assert.DoesNotContain("ancestor of `origin/main`", note, StringComparison.Ordinal);
+        Assert.DoesNotContain("pushed `-develop` tag", note, StringComparison.Ordinal);
+        Assert.Contains("Releases are made only from a merged release PR into `main`", note, StringComparison.Ordinal);
+        Assert.Contains("tags do not trigger the workflow", note, StringComparison.Ordinal);
     }
 
     // AC-5 (075)
@@ -1448,9 +1521,8 @@ public sealed class ToolPackagingTests
         YamlMapping on = Map(root["on"]);
         Assert.Equal(["pull_request", "push"], Sorted(on.Keys));
         YamlMapping push = Map(on["push"]);
-        Assert.Equal(["branches", "paths-ignore", "tags"], Sorted(push.Keys));
+        Assert.Equal(["branches", "paths-ignore"], Sorted(push.Keys));
         Assert.Equal(["develop"], Strings(push["branches"]));
-        Assert.Equal(["v*"], Strings(push["tags"]));
         Assert.Equal(["backlog.md", "backlog/**"], Strings(push["paths-ignore"]));
         YamlMapping pullRequest = Map(on["pull_request"]);
         Assert.Equal(["branches", "types"], Sorted(pullRequest.Keys));
@@ -1505,6 +1577,9 @@ public sealed class ToolPackagingTests
         Assert.Equal("true", Scalar(prune["continue-on-error"]));
         Assert.Equal(["GH_TOKEN=${{ github.token }}"], Pairs(prune["env"]));
         Assert.All(steps, step => Assert.True(step.ContainsKey("uses") != step.ContainsKey("run"), "each step has either uses: or run:"));
+        // AC-5 (528): pack, smoke check, signing and the release run for every run that gets past the Version step.
+        Assert.All(steps.Skip(4).Take(4), step => Assert.False(step.ContainsKey("if"), Scalar(step["name"]) + " must not have an if:"));
+        Assert.Contains("openssl dgst -sha256 -verify src/Times/update-key.pem", RunScript(sign), StringComparison.Ordinal);
     }
 
     /// <summary>AC-7 (089): the real workflow with 4-space indents, other quoting, extra comments and blank lines, and reordered step keys.</summary>
