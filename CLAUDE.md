@@ -380,17 +380,17 @@ store call, prompt or argument check; red `Pro.Locked`); `devops` and `devops di
     reference Times.Tray.Core, never Times.Tray.
   - `tests/Times.Tests/`: one test class per production class (`AppTests.cs` tests `App.cs`).
   - `tools/Times.LicenceIssuer/`: the developer-only licence issuer (in the solution's tools folder).
-  - `.github/workflows/release.yml`: on a push to `develop`, a merged `develop` -> `main` pull request
-    titled `release vX.Y.Z`, or a pushed `vX.Y.Z` tag, tests, packs with
-    `-p:Version` (the `ValidateVersion` target in `Times.csproj` refuses non-SemVer), smoke-installs the
-    tool and creates the GitHub release with the `.nupkg`. A `develop` push makes a prerelease versioned
-    `X.Y.(Z+1)-develop.<run number>` (next patch after the highest release tag, computed by
-    `.github/scripts/develop-version.sh`); a `develop` push that changes only `backlog.md` or files
-    under `backlog/` runs no workflow (`paths-ignore`) and makes no prerelease; a release tag takes its version from the tag
-    and must be on `main` (its commit an ancestor of `origin/main`), and a pushed `-develop` tag fails. A release PR
-    takes its version from the title (`.github/scripts/release-pr-version.sh`: exactly `release vX.Y.Z`,
-    no `-develop`, tag not yet there), and the release and its tag are made on the merge commit; the
-    job's `if:` skips closed-unmerged PRs and PRs from other branches or forks. After a proper
+  - `.github/workflows/release.yml`: on a push to `develop` or a merged `develop` -> `main` pull request
+    titled `release vX.Y.Z`, tests, packs with `-p:Version` (the `ValidateVersion` target in
+    `Times.csproj` refuses non-SemVer), smoke-installs the tool and creates the GitHub release with the
+    `.nupkg`. A `develop` push makes a prerelease versioned `X.Y.(Z+1)-develop.<run number>` (next patch
+    after the highest release tag, computed by `.github/scripts/develop-version.sh`); a `develop` push
+    that changes only `backlog.md` or files under `backlog/` runs no workflow (`paths-ignore`) and makes
+    no prerelease. Releases are made only from a merged release PR into `main`: tags do not trigger the
+    workflow, and the Version step refuses any other push (not to `develop`) before the tests. A release
+    PR takes its version from the title (`.github/scripts/release-pr-version.sh`: exactly
+    `release vX.Y.Z`, no `-develop`, tag not yet there), and the release and its tag are made on the merge
+    commit; the job's `if:` skips closed-unmerged PRs and PRs from other branches or forks. After a proper
     (non-prerelease) release `vX.Y.Z`, the `Prune old prereleases` step (`continue-on-error`) deletes
     older `-develop` prereleases with their tags (core <= X.Y.Z, filtered by
     `.github/scripts/old-prereleases.sh`); proper releases and higher prereleases stay.
