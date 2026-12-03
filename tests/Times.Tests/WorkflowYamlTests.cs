@@ -158,6 +158,15 @@ public sealed class WorkflowYamlTests
         Assert.Equal("x", Scalar(root["next"]));
     }
 
+    // 527: an indented block under `key: {}` is refused, so `permissions: {}` cannot hide grants below it.
+    [Fact]
+    public void Parse_ThrowsOnContentBelowAnEmptyFlowMapping()
+    {
+        FormatException error = Assert.Throws<FormatException>(() => WorkflowYaml.Parse("key: {}\n  a: b\n"));
+
+        Assert.Contains("content below an empty flow mapping", error.Message, StringComparison.Ordinal);
+    }
+
     // AC-9 (527): every other flow collection still throws, with the same message.
     [Theory]
     [InlineData("key: { a: b }\n")]
