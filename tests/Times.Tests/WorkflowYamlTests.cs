@@ -143,6 +143,42 @@ public sealed class WorkflowYamlTests
         Assert.Throws<FormatException>(() => WorkflowYaml.Parse(yaml));
     }
 
+    // AC-9 (527): exactly the empty flow mapping is read, as an empty mapping, with or without a comment.
+    [Theory]
+    [InlineData("key: {}\nnext: x\n")]
+    [InlineData("key: {} # note\nnext: x\n")]
+    public void Parse_ReadsTheEmptyFlowMappingAsAnEmptyMapping(string yaml)
+    {
+        YamlMapping root = Map(WorkflowYaml.Parse(yaml));
+
+        Assert.Equal(["key", "next"], root.Keys);
+        YamlMapping key = Map(root["key"]);
+        Assert.Empty(key.Entries);
+        Assert.Equal(1, key.Line);
+        Assert.Equal("x", Scalar(root["next"]));
+    }
+
+    // 527: an indented block under `key: {}` is refused, so `permissions: {}` cannot hide grants below it.
+    [Fact]
+    public void Parse_ThrowsOnContentBelowAnEmptyFlowMapping()
+    {
+        FormatException error = Assert.Throws<FormatException>(() => WorkflowYaml.Parse("key: {}\n  a: b\n"));
+
+        Assert.Contains("content below an empty flow mapping", error.Message, StringComparison.Ordinal);
+    }
+
+    // AC-9 (527): every other flow collection still throws, with the same message.
+    [Theory]
+    [InlineData("key: { a: b }\n")]
+    [InlineData("key: []\n")]
+    [InlineData("key: [a]\n")]
+    public void Parse_StillThrowsOnOtherFlowCollections(string yaml)
+    {
+        FormatException error = Assert.Throws<FormatException>(() => WorkflowYaml.Parse(yaml));
+
+        Assert.Contains("flow collections are not supported", error.Message, StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData("a: &x 1\n")]
     [InlineData("a: &x\n  b: 1\n")]

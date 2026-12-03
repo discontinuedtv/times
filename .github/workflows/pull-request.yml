@@ -1,0 +1,51 @@
+# Builds and tests Times on every pull request into develop or main, the same way release.yml tests it on a
+# push to develop (dotnet test -c Release on ubuntu-latest), and reports one check with a fixed name,
+# "PR tests", that branch protection can require. It only tests: no version, pack, smoke check, signing or
+# release, and a newer commit on the same pull request cancels the older run.
+# Security: the trigger is pull_request, never pull_request_target or workflow_run, so a fork PR gets a
+# read-only GITHUB_TOKEN and no secret values; the workflow grants nothing at the top and only contents: read
+# to its one job, references no secret, the checkout keeps no credentials in .git/config, and no PR field
+# reaches a run: script. Both actions are pinned to the same commit SHAs as in release.yml (the tag is in the
+# trailing comment). A PR can change this workflow too, so a green PR tests is not proof against a hostile
+# author: review changes under .github/ by hand.
+name: Pull request
+
+on:
+  pull_request:
+    types:
+      - "opened"
+      - "synchronize"
+      - "reopened"
+      - "ready_for_review"
+    branches:
+      - "develop"
+      - "main"
+
+permissions: {}
+
+concurrency:
+  group: pull-request-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    # The one check to require in branch protection.
+    name: PR tests
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Check out the pull request
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          # The default ref (the PR's merge commit); no later step needs git credentials.
+          persist-credentials: false
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          dotnet-version: "10.0.x"
+
+      # The same command as release.yml's Test step, on the normal build (no version override).
+      - name: Test
+        run: dotnet test -c Release

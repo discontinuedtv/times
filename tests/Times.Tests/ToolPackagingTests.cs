@@ -1600,7 +1600,7 @@ public sealed class ToolPackagingTests
         return element.Value.Trim();
     }
 
-    private static string FindRepoRoot()
+    internal static string FindRepoRoot()
     {
         DirectoryInfo? directory = new DirectoryInfo(AppContext.BaseDirectory);
         while (directory is not null)

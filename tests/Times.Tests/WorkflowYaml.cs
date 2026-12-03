@@ -80,13 +80,17 @@ internal sealed class YamlMapping : YamlNode
 /// <summary>
 /// A minimal YAML reader for the workflow tests: block mappings and sequences, plain, single- and
 /// double-quoted scalars, <c>|</c> and <c>&gt;</c> block scalars, blank lines and full-line or trailing
-/// <c> #</c> comments. Every scalar stays a string. Anything else (tabs in indentation, flow
-/// collections, anchors, aliases, tags, directives, duplicate keys, multi-line plain or quoted
-/// scalars) throws a <see cref="FormatException"/>.
+/// <c> #</c> comments, and the empty flow mapping <c>{}</c> (as in <c>permissions: {}</c>), read as an
+/// empty <see cref="YamlMapping"/>. Every scalar stays a string. Anything else (tabs in indentation,
+/// other flow collections, anchors, aliases, tags, directives, duplicate keys, multi-line plain or
+/// quoted scalars) throws a <see cref="FormatException"/>.
 /// </summary>
 internal sealed class WorkflowYaml
 {
     private static readonly Regex KeyPattern = new Regex(@"^([A-Za-z0-9_][A-Za-z0-9_.\-/]*):(?: |$)");
+
+    /// <summary>Exactly <c>{}</c>, optionally followed by whitespace and a <c>#</c> comment.</summary>
+    private static readonly Regex EmptyFlowMappingPattern = new Regex(@"^\{\}(?:[ \t]+(?:#.*)?)?$");
 
     private readonly string[] lines;
     private int position;
@@ -326,11 +330,25 @@ internal sealed class WorkflowYaml
         return new YamlScalar(string.Empty, null, ownerLine);
     }
 
+    private static bool IsEmptyFlowMapping(string value) => EmptyFlowMappingPattern.IsMatch(value);
+
     /// <summary>Parses an inline value that starts on the current line; <paramref name="indent"/> is the owner's indent.</summary>
     private YamlNode ParseValue(string value, int indent)
     {
         int line = LineNumber;
         char first = value[0];
+        if (IsEmptyFlowMapping(value))
+        {
+            position++;
+            SkipInsignificant();
+            if (!AtEnd && Indent(Current) > indent)
+            {
+                throw Error("content below an empty flow mapping");
+            }
+
+            return new YamlMapping([], line);
+        }
+
         if (first == '{' || first == '[')
         {
             throw Error("flow collections are not supported");
