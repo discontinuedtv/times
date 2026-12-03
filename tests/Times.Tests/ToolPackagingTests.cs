@@ -1578,7 +1578,8 @@ public sealed class ToolPackagingTests
         Assert.Equal(["GH_TOKEN=${{ github.token }}"], Pairs(prune["env"]));
         Assert.All(steps, step => Assert.True(step.ContainsKey("uses") != step.ContainsKey("run"), "each step has either uses: or run:"));
         // AC-5 (528): pack, smoke check, signing and the release run for every run that gets past the Version step.
-        Assert.All(steps.Skip(4).Take(4), step => Assert.False(step.ContainsKey("if"), Scalar(step["name"]) + " must not have an if:"));
+        string[] unconditional = ["Pack", "Smoke check the packed tool", "Sign", "Create GitHub release"];
+        Assert.All(unconditional, name => Assert.False(Assert.Single(steps, step => Scalar(step["name"]) == name).ContainsKey("if"), name + " must not have an if:"));
         Assert.Contains("openssl dgst -sha256 -verify src/Times/update-key.pem", RunScript(sign), StringComparison.Ordinal);
     }
 

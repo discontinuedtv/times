@@ -512,7 +512,9 @@ fork, releases nothing.
 This is the only way to release. A pushed tag (such as `v1.2.3`) makes no release: tags do not
 start the workflow, and its Version step refuses any push that is not to `develop` before anything
 is built. These checks live in the workflow file, so they catch mistakes, not someone who can push
-and edit `release.yml`; to enforce them, add branch protection on `main`.
+and edit `release.yml`; to enforce them, add branch protection on `main`. A stray `v*` tag still
+counts for version numbers (develop builds and the "tag already exists" check read the tags), so
+also add a GitHub tag ruleset for `v*`: only the workflow should create release tags.
 A title whose version is not SemVer (`release v1.2`, `release v1.2.3.4`, `release v01.2.3`) fails,
 and no release is made.
 `help` shows the running version, and `<Version>` in `src/Times/Times.csproj` stays the default
