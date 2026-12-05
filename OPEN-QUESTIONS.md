@@ -41,4 +41,4 @@ Decisions the factory would otherwise guess at. When one is settled, move the an
 
 ## Integration
 
-16. Should times have integration into other apps?
+16. **Integration** Should times have integration into other apps?
