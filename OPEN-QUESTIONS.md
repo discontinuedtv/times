@@ -38,3 +38,7 @@ Decisions the factory would otherwise guess at. When one is settled, move the an
 14. **Time zones.** Should times be stored in local time with an offset, or in UTC?
 15. **Sync.** Is the app-data folder only ever on one machine, or could it be synced (OneDrive and
     so on), which would mean handling conflicts?
+
+## Integration
+
+16. Should times have integration into other apps?
